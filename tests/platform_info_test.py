@@ -25,17 +25,6 @@ build_date: Mon Apr 28 09:02:53 PDT 2025
 built_by: Rapid
 kernel: 6.1.55-planetbde
 ''',
-
-    '/mnt/region_config/container_files/etc/sonic/sonic_version.yml': '''\
-build_version: 'HEAD.0-dirty-20200518.043113'
-debian_version: '9.12'
-kernel_version: '4.19.37-planetbde'
-asic_type: broadcom
-commit_id: 'c4e2f66'
-build_date: Mon May 18 11:35:16 UTC 2020
-build_number: 0
-built_by: kbuilder@kokoro-gcp-ubuntu-prod-1450717549
-''',
 }
 
 sonic_files = {
@@ -139,11 +128,10 @@ class TestPlatformInfo(unittest.TestCase):
         self.assertEqual(pltfm_info['os'], 'Debian GNU/Linux')
         self.assertFalse(pltfm_info['is_switch_linux'])
         self.assertTrue(pltfm_info['is_debian'])
-        self.assertTrue(pltfm_info['is_sonic'])
         self.assertEqual(pltfm_info['asic_type'], 'cisco-8000')
         self.assertEqual(platform_info.get_platform_asic(), 'cisco-8000')
-        self.assertTrue(platform_info.is_sonic_debian())
-        self.assertFalse(platform_info.is_sonic_switch_linux())
+        self.assertTrue(platform_info.is_debian())
+        self.assertFalse(platform_info.is_switch_linux())
 
 
     # Internal google test
@@ -156,11 +144,10 @@ class TestPlatformInfo(unittest.TestCase):
         self.assertEqual(pltfm_info['os'], 'Switch Linux')
         self.assertTrue(pltfm_info['is_switch_linux'])
         self.assertFalse(pltfm_info['is_debian'])
-        self.assertTrue(pltfm_info['is_sonic'])
         self.assertEqual(pltfm_info['asic_type'], 'broadcom')
         self.assertEqual(platform_info.get_platform_asic(), 'broadcom')
-        self.assertFalse(platform_info.is_sonic_debian())
-        self.assertTrue(platform_info.is_sonic_switch_linux())
+        self.assertFalse(platform_info.is_debian())
+        self.assertTrue(platform_info.is_switch_linux())
 
 
     @mock.patch('platform_info.os.path.isfile')
@@ -174,11 +161,10 @@ class TestPlatformInfo(unittest.TestCase):
         self.assertIsNone(pltfm_info['os'])
         self.assertFalse(pltfm_info['is_switch_linux'])
         self.assertFalse(pltfm_info['is_debian'])
-        self.assertFalse(pltfm_info['is_sonic'])
         self.assertIsNone(pltfm_info['asic_type'])
         self.assertIsNone(platform_info.get_platform_asic())
-        self.assertFalse(platform_info.is_sonic_debian())
-        self.assertFalse(platform_info.is_sonic_switch_linux())
+        self.assertFalse(platform_info.is_debian())
+        self.assertFalse(platform_info.is_switch_linux())
 
         mock_file_open.assert_not_called()
 
