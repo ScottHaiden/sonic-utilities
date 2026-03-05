@@ -5,6 +5,7 @@ import shutil
 import subprocess
 import sys
 import time
+import uuid
 import utilities_common.cli as clicommon
 from utilities_common.image_disk_space import (
     check_image_install_free_disk_space,
@@ -287,20 +288,25 @@ def update_sonic_environment(bootloader, binary_image_version):
     env_file = os.path.join(env_dir, "sonic-environment")
 
     with bootloader.get_rootfs_path(new_image_dir) as new_image_squashfs_path:
+        if not os.path.exists(new_image_squashfs_path):
+            echo_and_log("Skipping SONiC environment variables update: {} does not exist".format(new_image_squashfs_path), LOG_NOTICE)
+            return
         try:
             mount_squash_fs(new_image_squashfs_path, new_image_mount)
 
             next_sonic_env_template_file = os.path.join(new_image_mount, SONIC_ENV_TEMPLATE_FILE)
             next_sonic_version_yml_file = os.path.join(new_image_mount, SONIC_VERSION_YML_FILE)
 
-            sonic_env = run_command_or_raise([
-                    "sonic-cfggen",
-                    "-d",
-                    "-y",
-                    next_sonic_version_yml_file,
-                    "-t",
-                    next_sonic_env_template_file,
+            cfggen_cmd = ["sonic-cfggen", "-H"]
+            if os.path.exists("/var/run/redis/sonic-db/database_config.json"):
+                cfggen_cmd.append("-d")
+            cfggen_cmd.extend([
+                "-y",
+                next_sonic_version_yml_file,
+                "-t",
+                next_sonic_env_template_file,
             ])
+            sonic_env = run_command_or_raise(cfggen_cmd)
             os.mkdir(env_dir, 0o755)
             with open(env_file, "w+") as ef:
                 print(sonic_env, file=ef)
@@ -311,7 +317,8 @@ def update_sonic_environment(bootloader, binary_image_version):
                 os.remove(env_file)
                 os.rmdir(env_dir)
         finally:
-            umount(new_image_mount)
+            if os.path.ismount(new_image_mount):
+                umount(new_image_mount, raise_exception=True)
 
 
 def get_docker_opts():
@@ -341,8 +348,9 @@ def migrate_sonic_packages(bootloader, binary_image_version):
     packages_path = os.path.join(PACKAGE_MANAGER_DIR, packages_file)
     sonic_version = re.sub(IMAGE_PREFIX, '', binary_image_version, 1)
     new_image_dir = bootloader.get_image_path(binary_image_version)
-    new_image_upper_dir = os.path.join(new_image_dir, UPPERDIR_NAME)
-    new_image_work_dir = os.path.join(new_image_dir, WORKDIR_NAME)
+    session_id = str(uuid.uuid4())
+    new_image_upper_dir = os.path.join("/", TMP_DIR, "image-{0}-upper-{1}".format(sonic_version, session_id))
+    new_image_work_dir = os.path.join("/", TMP_DIR, "image-{0}-work-{1}".format(sonic_version, session_id))
     new_image_docker_dir = os.path.join(new_image_dir, DOCKERDIR_NAME)
     new_image_mount = os.path.join("/", TMP_DIR, "image-{0}-fs".format(sonic_version))
     new_image_docker_mount = os.path.join(new_image_mount, "var", "lib", "docker")
@@ -424,7 +432,9 @@ def migrate_sonic_packages(bootloader, binary_image_version):
             if os.path.exists(docker_default_config_backup):
                 run_command_or_raise(["mv", docker_default_config_backup, docker_default_config], raise_exception=False);
             umount(new_image_mount, recursive=True, read_only=False, remove_dir=False, raise_exception=False)
-            umount(new_image_mount, raise_exception=False)
+            sock = os.path.join(new_image_mount, "tmp", "docker.sock")
+            run_command_or_raise(["umount", sock], raise_exception=False)
+            run_command_or_raise(["rm", "-rf", new_image_upper_dir, new_image_work_dir], raise_exception=False)
 
 
 # Defaults in MiB. Kept at module level so they stay readable when

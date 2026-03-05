@@ -4,6 +4,7 @@ Abstract Bootloader class
 
 from contextlib import contextmanager
 from os import path
+import yaml
 
 from ..common import (
    HOST_PATH,
@@ -50,7 +51,7 @@ class Bootloader(object):
         raise NotImplementedError
 
     def verify_image_platform(self, image_path):
-        """verify that the image is of the same platform than running platform"""
+        """Verify image is of the same platform as the running platform"""
         raise NotImplementedError
 
     def verify_secureboot_image(self, image_path):
@@ -95,7 +96,33 @@ class Bootloader(object):
     def get_image_path(cls, image):
         """returns the image path"""
         prefix = path.join(HOST_PATH, IMAGE_DIR_PREFIX)
-        return image.replace(IMAGE_PREFIX, prefix, 1)
+        default_path = image.replace(IMAGE_PREFIX, prefix, 1)
+
+        if path.exists(default_path):
+            return default_path
+
+        # Always check for A/B slots first as they are preferred for SONiC
+        slot_names = ["image-A", "image-B"]
+        paths = [path.join(HOST_PATH, s) for s in slot_names]
+        candidates = [p for p in paths if path.exists(p)]
+
+        if candidates:
+            # Check if any A/B slot config matches the target image version
+            version = image
+            if version.startswith(IMAGE_PREFIX):
+                version = version.replace(IMAGE_PREFIX, "", 1)
+            for cand in candidates:
+                config_path = path.join(cand, "sonic-config")
+                if path.isfile(config_path):
+                    try:
+                        with open(config_path, "r") as f:
+                            data = yaml.safe_load(f)
+                            if data and data.get("build_version") == version:
+                                return cand
+                    except (OSError, yaml.YAMLError):
+                        pass
+
+        return default_path
 
     @contextmanager
     def get_rootfs_path(self, image_path):

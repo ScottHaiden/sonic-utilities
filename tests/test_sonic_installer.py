@@ -9,7 +9,7 @@ from sonic_installer.main import (
     TOTAL_MEM_THRESHOLD_DEFAULT,
 )
 from click.testing import CliRunner
-from unittest.mock import patch, Mock, call
+from unittest.mock import patch, Mock, call, ANY
 import sonic_installer.common as sonic_installer_common
 from sonic_installer import secure_boot_db
 
@@ -27,6 +27,8 @@ def test_run_command():
     "../../run/resolvconf/resolv.conf",  # excess ".." clamps at the chroot root
     None,                                # regular file
 ])
+@patch("sonic_installer.main.os.path.ismount", return_value=True)
+@patch("sonic_installer.main.uuid.uuid4", return_value="b4a1d8e0-1e78-4046-8481-1e4967af919c")
 @patch("sonic_installer.main.SWAPAllocator")
 @patch("sonic_installer.main.get_bootloader")
 @patch("sonic_installer.main.run_command_or_raise")
@@ -36,6 +38,8 @@ def test_install(
     run_command_or_raise,
     get_bootloader,
     swap,
+    mock_uuid,
+    mock_ismount,
     _,
     fs,
     resolv_conf_symlink_target,
@@ -55,6 +59,7 @@ def test_install(
     fs.create_dir(os.path.join(mounted_image_folder, "usr/lib/docker/docker.sh"))
     fs.create_file("/var/run/docker.pid", contents="15")
     fs.create_file("/proc/15/cmdline", contents="\x00".join(["dockerd"] + dockerd_opts))
+    fs.create_file("/var/run/redis/sonic-db/database_config.json")
     # New image /etc/resolv.conf: dangling symlink or regular file
     if resolv_conf_symlink_target:
         fs.create_symlink(f"{mounted_image_folder}/etc/resolv.conf", resolv_conf_symlink_target)
@@ -98,15 +103,15 @@ def test_install(
     expected_call_list = [
         call(["mkdir", "-p", mounted_image_folder]),
         call(["mount", "-t", "squashfs", mounted_image_folder, mounted_image_folder]),
-        call(["sonic-cfggen", "-d", "-y", f"{mounted_image_folder}/etc/sonic/sonic_version.yml", "-t", f"{mounted_image_folder}/usr/share/sonic/templates/sonic-environment.j2"]),
+        call(["sonic-cfggen", "-H", "-d", "-y", f"{mounted_image_folder}/etc/sonic/sonic_version.yml", "-t", f"{mounted_image_folder}/usr/share/sonic/templates/sonic-environment.j2"]),
         call(["umount", "-r", "-f", mounted_image_folder], raise_exception=True),
         call(["rm", "-rf", mounted_image_folder], raise_exception=True),
         call(["mkdir", "-p", mounted_image_folder]),
         call(["mount", "-t", "squashfs", mounted_image_folder, mounted_image_folder]),
-        call(["mkdir", "-p", f"{new_image_folder}/rw"]),
-        call(["mkdir", "-p", f"{new_image_folder}/work"]),
+        call(["mkdir", "-p", f"/tmp/image-{new_image_version}-upper-b4a1d8e0-1e78-4046-8481-1e4967af919c"]),
+        call(["mkdir", "-p", f"/tmp/image-{new_image_version}-work-b4a1d8e0-1e78-4046-8481-1e4967af919c"]),
         call(["mkdir", "-p", mounted_image_folder]),
-        call(["mount", "overlay", "-t", "overlay", "-o", f"rw,relatime,lowerdir={mounted_image_folder},upperdir={new_image_folder}/rw,workdir={new_image_folder}/work", mounted_image_folder]),
+        call(["mount", "overlay", "-t", "overlay", "-o", f"rw,relatime,lowerdir={mounted_image_folder},upperdir=/tmp/image-{new_image_version}-upper-b4a1d8e0-1e78-4046-8481-1e4967af919c,workdir=/tmp/image-{new_image_version}-work-b4a1d8e0-1e78-4046-8481-1e4967af919c", mounted_image_folder]),
         call(["mkdir", "-p", f"{mounted_image_folder}/var/lib/docker"]),
         call(["mount", "--bind", f"{new_image_folder}/docker", f"{mounted_image_folder}/var/lib/docker"]),
         call(["chroot", mounted_image_folder, "mount", "proc", "/proc", "-t", "proc"]),
@@ -143,10 +148,56 @@ def test_install(
         call(["chroot", mounted_image_folder, "sonic-package-manager", "migrate", "/tmp/packages.json", "--dockerd-socket", "/tmp/docker.sock", "-y"], capture=False),
         call(["chroot", mounted_image_folder, "/usr/lib/docker/docker.sh", "stop"], raise_exception=False),
         call(["umount", "-f", "-R", mounted_image_folder], raise_exception=False),
-        call(["umount", "-r", "-f", mounted_image_folder], raise_exception=False),
-        call(["rm", "-rf", mounted_image_folder], raise_exception=False),
+        call(["umount", f"{mounted_image_folder}/tmp/docker.sock"], raise_exception=False),
+        call(["rm", "-rf", ANY, ANY], raise_exception=False),
     ]
     assert run_command_or_raise.call_args_list == expected_call_list
+
+
+@patch("sonic_installer.main.check_image_install_free_disk_space", return_value=True)
+@patch("sonic_installer.main.SWAPAllocator")
+@patch("sonic_installer.main.get_bootloader")
+@patch("sonic_installer.main.run_command_or_raise")
+@patch("sonic_installer.main.run_command")
+def test_install_no_redis_db(run_command, run_command_or_raise, get_bootloader, swap, _, fs):
+    """ This test covers the execution of "sonic-installer install" without Redis db config. """
+
+    sonic_image_filename = "sonic.bin"
+    current_image_version = "image_1"
+    new_image_version = "image_2"
+    new_image_folder = f"/images/{new_image_version}"
+    image_docker_folder = os.path.join(new_image_folder, "docker")
+    mounted_image_folder = f"/tmp/image-{new_image_version}-fs"
+    dockerd_opts = ["--iptables=false", "--bip=1.1.1.1/24"]
+
+    # Setup mock files needed for our test scenario (without database_config.json)
+    fs.create_file(sonic_image_filename)
+    fs.create_dir(image_docker_folder)
+    fs.create_dir(os.path.join(mounted_image_folder, "usr/lib/docker/docker.sh"))
+    fs.create_file("/var/run/docker.pid", contents="15")
+    fs.create_file("/proc/15/cmdline", contents="\x00".join(["dockerd"] + dockerd_opts))
+
+    # Setup bootloader mock
+    mock_bootloader = Mock()
+    mock_bootloader.get_binary_image_version = Mock(return_value=new_image_version)
+    mock_bootloader.get_installed_images = Mock(return_value=[current_image_version])
+    mock_bootloader.get_image_path = Mock(return_value=new_image_folder)
+    mock_bootloader.verify_image_sign = Mock(return_value=True)
+    @contextmanager
+    def rootfs_path_mock(path):
+        yield mounted_image_folder
+
+    mock_bootloader.get_rootfs_path = rootfs_path_mock
+    get_bootloader.return_value = mock_bootloader
+
+    # Invoke CLI command
+    runner = CliRunner()
+    result = runner.invoke(sonic_installer.commands["install"], [sonic_image_filename, "-y"])
+
+    assert result.exit_code == 0
+    # Check that cfggen doesn't contain -d
+    expected_cfggen_call = call(["sonic-cfggen", "-H", "-y", f"{mounted_image_folder}/etc/sonic/sonic_version.yml", "-t", f"{mounted_image_folder}/usr/share/sonic/templates/sonic-environment.j2"])
+    assert expected_cfggen_call in run_command_or_raise.call_args_list
 
 @patch("sonic_installer.main.get_bootloader")
 def test_set_fips(get_bootloader):
