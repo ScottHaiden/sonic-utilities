@@ -51,12 +51,17 @@ class NullBootloader(Bootloader):
         if not os.path.isfile(image_path):
             return None
 
-        version_re = re.compile(r'image_version="(.*)"')
-        with open(image_path, "r", errors="ignore") as f:
-            for line in f:
-                match = version_re.match(line)
-                if match:
-                    return IMAGE_PREFIX + match.group(1).rstrip()
+        version_re = re.compile(b'image_version="(.*)"')
+        with open(image_path, "rb") as f:
+            # Break out of looping upon the first decode or re error.
+            try:
+                for line in f:
+                    match = version_re.match(line)
+                    if match:
+                        return IMAGE_PREFIX + match.group(1).rstrip().decode('utf-8')
+            except (UnicodeDecodeError, TypeError):
+                # Ignore errors since the image contains binary data.
+                pass
 
         return None
 

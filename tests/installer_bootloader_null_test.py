@@ -60,7 +60,21 @@ def test_remove_image():
 def test_get_binary_image_version_success():
     bootloader = NullBootloader()
     with patch("os.path.isfile", return_value=True):
-        with patch("builtins.open", mock_open(read_data="image_version=\"202311\"\n")):
+        with patch("builtins.open", mock_open(read_data=b"image_version=\"202311\"\n")):
+            assert bootloader.get_binary_image_version("dummy_path.bin") == "SONiC-OS-202311"
+
+def test_get_binary_image_version_decode_error():
+    bootloader = NullBootloader()
+    with patch("os.path.isfile", return_value=True):
+        # b'\xff' is invalid utf-8, will raise UnicodeDecodeError
+        with patch("builtins.open", mock_open(read_data=b"image_version=\"\xff\"\n")):
+            assert bootloader.get_binary_image_version("dummy_path.bin") is None
+
+def test_get_binary_image_version_decode_error_success():
+    bootloader = NullBootloader()
+    with patch("os.path.isfile", return_value=True):
+        # b'\xff' is invalid utf-8, will raise UnicodeDecodeError
+        with patch("builtins.open", mock_open(read_data=b"image_version=\"202311\"\n\xff\n")):
             assert bootloader.get_binary_image_version("dummy_path.bin") == "SONiC-OS-202311"
 
 def test_verify_image_platform():
