@@ -2,7 +2,7 @@ import os
 import shutil
 import subprocess
 from syslog import LOG_ERR as syslog_err
-from unittest.mock import Mock, patch, call
+from unittest.mock import Mock, patch, call, mock_open
 
 import pytest
 from pytest import mark
@@ -233,3 +233,6 @@ def test_remove_image_runtime_error():
         with patch('sonic_installer.bootloader.sonie.syslog.syslog') as mock_syslog:
             bootloader.remove_image('dummy.bin')
             mock_syslog.assert_called_with(syslog_err, 'Failed to set environment variables: Test error')
+
+
+    assert not sonie.SonieGrubBootloader.detect()

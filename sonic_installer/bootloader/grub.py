@@ -10,11 +10,11 @@ import click
 
 from sonic_py_common import device_info
 from ..common import (
-   HOST_PATH,
-   IMAGE_DIR_PREFIX,
-   IMAGE_PREFIX,
-   run_command,
-   default_sigpipe,
+    HOST_PATH,
+    IMAGE_DIR_PREFIX,
+    IMAGE_PREFIX,
+    run_command,
+    default_sigpipe,
 )
 from .onie import OnieInstallerBootloader
 
@@ -81,9 +81,9 @@ class GrubBootloader(OnieInstallerBootloader):
         config.close()
         click.echo('Done')
 
-        image_dir = image.replace(IMAGE_PREFIX, IMAGE_DIR_PREFIX, 1)
+        image_dir = self.get_image_path(image)
         click.echo('Removing image root filesystem...')
-        subprocess.call(['rm','-rf', HOST_PATH + '/' + image_dir])
+        subprocess.call(['rm','-rf', image_dir])
         click.echo('Done')
 
         run_command(['grub-set-default', '--boot-directory=' + HOST_PATH, '0'])
@@ -151,7 +151,7 @@ class GrubBootloader(OnieInstallerBootloader):
 
             # Code 0 is returned by grep as a result of found
             p3.wait()
-            return p3.returncode ==0
+            return p3.returncode == 0
 
     def verify_image_platform(self, image_path):
         if not os.path.isfile(image_path):

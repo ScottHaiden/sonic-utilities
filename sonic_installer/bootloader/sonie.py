@@ -12,6 +12,7 @@ from ..common import (
     HOST_PATH,
     IMAGE_DIR_PREFIX,
     IMAGE_PREFIX,
+    ROOTFS_NAME,
     run_command,
 )
 from ..exception import SonicRuntimeException
@@ -202,12 +203,13 @@ class SonieGrubBootloader(GrubBootloader):
         except SonicRuntimeException as e:
             syslog.syslog(syslog.LOG_ERR, f'Failed to set environment variables: {str(e)}')
 
+
     @classmethod
     def detect(cls):
         """Detects if the bootloader is in use.
 
         Returns:
-          True if the bootloader is in use, False otherwise.
+            True if the bootloader is in use, False otherwise.
         """
         file_found = False
         try:

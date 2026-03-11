@@ -5,12 +5,15 @@ Abstract Bootloader class
 from contextlib import contextmanager
 from os import path
 import yaml
+import logging
+
+logger = logging.getLogger(__name__)
 
 from ..common import (
-   HOST_PATH,
-   IMAGE_DIR_PREFIX,
-   IMAGE_PREFIX,
-   ROOTFS_NAME,
+    HOST_PATH,
+    IMAGE_DIR_PREFIX,
+    IMAGE_PREFIX,
+    ROOTFS_NAME,
 )
 
 class Bootloader(object):
@@ -94,33 +97,60 @@ class Bootloader(object):
 
     @classmethod
     def get_image_path(cls, image):
-        """returns the image path"""
-        prefix = path.join(HOST_PATH, IMAGE_DIR_PREFIX)
-        default_path = image.replace(IMAGE_PREFIX, prefix, 1)
-
-        if path.exists(default_path):
-            return default_path
-
-        # Always check for A/B slots first as they are preferred for SONiC
+        """Returns the image path."""
+        # 1. Try to find the image by version in SONiC A/B slots
         slot_names = ["image-A", "image-B"]
         paths = [path.join(HOST_PATH, s) for s in slot_names]
         candidates = [p for p in paths if path.exists(p)]
 
-        if candidates:
-            # Check if any A/B slot config matches the target image version
-            version = image
-            if version.startswith(IMAGE_PREFIX):
-                version = version.replace(IMAGE_PREFIX, "", 1)
-            for cand in candidates:
-                config_path = path.join(cand, "sonic-config")
-                if path.isfile(config_path):
-                    try:
-                        with open(config_path, "r") as f:
-                            data = yaml.safe_load(f)
-                            if data and data.get("build_version") == version:
-                                return cand
-                    except (OSError, yaml.YAMLError):
-                        pass
+        clean_version = image
+        if clean_version.startswith(IMAGE_PREFIX):
+            clean_version = clean_version.replace(IMAGE_PREFIX, "", 1)
+
+        fallback_slot_path = None
+        for cand in candidates:
+            config_path = path.join(cand, "sonic-config")
+            if path.isfile(config_path):
+                try:
+                    with open(config_path, "r") as f:
+                        data = yaml.safe_load(f)
+                        if data and data.get("build_version") == clean_version:
+                            return cand
+                except AttributeError:
+                    logger.error(f"Failed to get build version from {config_path}")
+                except (OSError, yaml.YAMLError):
+                    pass
+
+            # Track a slot with a valid SONiC ROOTFS as a potential fallback
+            if not fallback_slot_path and path.isfile(path.join(cand, ROOTFS_NAME)):
+                fallback_slot_path = cand
+
+        # 2. If it's a direct version directory check, e.g. /host/image-A/SONiC-OS-20260311.0
+        # NOTE: This provides backwards compatibility for the non A/B slot SONiC distributions.
+        prefix = path.join(HOST_PATH, IMAGE_DIR_PREFIX)
+        default_path = image.replace(IMAGE_PREFIX, prefix, 1)
+        if path.exists(default_path) and path.isfile(path.join(default_path, ROOTFS_NAME)):
+            return default_path
+
+        # 3. Use the fallback slot if found during search
+        if fallback_slot_path:
+            return fallback_slot_path
+
+        # 4. Fallback: If the version is not found, it might be an installation
+        # onto the "other" slot based on current running environment.
+        try:
+            # Detect which slot we should be targeting based on current running slot in cmdline.
+            # Running in A targets B, otherwise default to A.
+            with open('/proc/cmdline', 'r') as f:
+                cmdline = f.read()
+
+            slot = 'B' if 'image-A' in cmdline else 'A'
+            target = path.join(HOST_PATH, f'image-{slot}')
+
+            if path.isdir(target):
+                return target
+        except OSError:
+            pass
 
         return default_path
 
