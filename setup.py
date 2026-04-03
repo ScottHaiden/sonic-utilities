@@ -90,6 +90,7 @@ setup(
         'utilities_common',
         'watchdogutil',
         'sonic_cli_gen',
+        'sonic_sdboot_utils',
     ],
     data_files=[
         ("bin", ["ssd-dump/vtFA_RTK_5766_v2"]),
@@ -247,6 +248,9 @@ setup(
             'undebug = undebug.main:cli',
             'watchdogutil = watchdogutil.main:watchdogutil',
             'sonic-cli-gen = sonic_cli_gen.main:cli',
+            'systemd-installer = sonic_sdboot_utils.install_main:main',
+            'sonie-boot-assessment = sonic_sdboot_utils.boot_assessment:main',
+            'sonic-reset-bootcount = sonic_sdboot_utils.bootcount_reset_main:main',
         ]
     },
     install_requires=[
