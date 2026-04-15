@@ -99,63 +99,7 @@ class BootAssessmentTest(unittest.TestCase):
                 ],
             )
 
-    @mock.patch("sonic_sdboot_utils.utils.run_cmd")
-    def test_set_oneshot_include_withbootcount(self, run_cmd):
-        for dry_run in [True, False]:
-            run_cmd.reset_mock()
-            boot_assessment.set_oneshot(
-                sdboot_config.SdbootEntry("sonic_a", (1, 0)),
-                include_bootcount=True,
-                dry_run=dry_run,
-            )
-            run_cmd.assert_called_once_with(
-                ["bootctl", "set-oneshot", "sonic_a+1-0.conf"],
-                dry_run=dry_run,
-            )
-
-    @mock.patch("sonic_sdboot_utils.utils.run_cmd")
-    def test_set_oneshot_include_blessed(self, run_cmd):
-        for dry_run in [True, False]:
-            run_cmd.reset_mock()
-            boot_assessment.set_oneshot(
-                sdboot_config.SdbootEntry("sonic_a", None),
-                include_bootcount=True,
-                dry_run=dry_run,
-            )
-            run_cmd.assert_called_once_with(
-                ["bootctl", "set-oneshot", "sonic_a.conf"],
-                dry_run=dry_run,
-            )
-
-    @mock.patch("sonic_sdboot_utils.utils.run_cmd")
-    def test_set_oneshot_noinclude_withbootcount(self, run_cmd):
-        for dry_run in [True, False]:
-            run_cmd.reset_mock()
-            boot_assessment.set_oneshot(
-                sdboot_config.SdbootEntry("sonic_a", (1, 0)),
-                include_bootcount=False,
-                dry_run=dry_run,
-            )
-            run_cmd.assert_called_once_with(
-                ["bootctl", "set-oneshot", "sonic_a.conf"],
-                dry_run=dry_run,
-            )
-
-    @mock.patch("sonic_sdboot_utils.utils.run_cmd")
-    def test_set_oneshot_noinclude_blessed(self, run_cmd):
-        for dry_run in [True, False]:
-            run_cmd.reset_mock()
-            boot_assessment.set_oneshot(
-                sdboot_config.SdbootEntry("sonic_a", None),
-                include_bootcount=False,
-                dry_run=dry_run,
-            )
-            run_cmd.assert_called_once_with(
-                ["bootctl", "set-oneshot", "sonic_a.conf"],
-                dry_run=dry_run,
-            )
-
-    @mock.patch("sonic_sdboot_utils.boot_assessment.set_oneshot")
+    @mock.patch("sonic_sdboot_utils.sdboot_config.set_oneshot")
     @mock.patch("sonic_sdboot_utils.boot_assessment.attempt_dhcp")
     @mock.patch("sonic_sdboot_utils.boot_assessment.reboot")
     def test_main_empty_boot(self, reboot, attempt_dhcp, set_os):
@@ -168,7 +112,7 @@ class BootAssessmentTest(unittest.TestCase):
             dry_run=False,
         )
 
-    @mock.patch("sonic_sdboot_utils.boot_assessment.set_oneshot")
+    @mock.patch("sonic_sdboot_utils.sdboot_config.set_oneshot")
     @mock.patch("sonic_sdboot_utils.boot_assessment.attempt_dhcp")
     @mock.patch("sonic_sdboot_utils.boot_assessment.reboot")
     def test_main_one_good(self, reboot, attempt_dhcp, set_os):
@@ -183,7 +127,7 @@ class BootAssessmentTest(unittest.TestCase):
         )
         attempt_dhcp.assert_not_called()
 
-    @mock.patch("sonic_sdboot_utils.boot_assessment.set_oneshot")
+    @mock.patch("sonic_sdboot_utils.sdboot_config.set_oneshot")
     @mock.patch("sonic_sdboot_utils.boot_assessment.attempt_dhcp")
     @mock.patch("sonic_sdboot_utils.boot_assessment.reboot")
     def test_main_one_bad(self, reboot, attempt_dhcp, set_os):
@@ -196,7 +140,7 @@ class BootAssessmentTest(unittest.TestCase):
             boot_assessment.DHCPLength.SHORT, dry_run=False
         )
 
-    @mock.patch("sonic_sdboot_utils.boot_assessment.set_oneshot")
+    @mock.patch("sonic_sdboot_utils.sdboot_config.set_oneshot")
     @mock.patch("sonic_sdboot_utils.boot_assessment.attempt_dhcp")
     @mock.patch("sonic_sdboot_utils.boot_assessment.reboot")
     def test_main_two_confs_none_bad(self, reboot, attempt_dhcp, set_os):
@@ -213,7 +157,7 @@ class BootAssessmentTest(unittest.TestCase):
         )
         attempt_dhcp.assert_not_called()
 
-    @mock.patch("sonic_sdboot_utils.boot_assessment.set_oneshot")
+    @mock.patch("sonic_sdboot_utils.sdboot_config.set_oneshot")
     @mock.patch("sonic_sdboot_utils.boot_assessment.attempt_dhcp")
     @mock.patch("sonic_sdboot_utils.boot_assessment.reboot")
     def test_main_two_confs_pri_bad(self, reboot, attempt_dhcp, set_os):
@@ -230,7 +174,7 @@ class BootAssessmentTest(unittest.TestCase):
         )
         attempt_dhcp.assert_not_called()
 
-    @mock.patch("sonic_sdboot_utils.boot_assessment.set_oneshot")
+    @mock.patch("sonic_sdboot_utils.sdboot_config.set_oneshot")
     @mock.patch("sonic_sdboot_utils.boot_assessment.attempt_dhcp")
     @mock.patch("sonic_sdboot_utils.boot_assessment.reboot")
     def test_main_two_confs_alt_bad(self, reboot, attempt_dhcp, set_os):
@@ -245,7 +189,7 @@ class BootAssessmentTest(unittest.TestCase):
             boot_assessment.DHCPLength.SHORT, dry_run=False
         )
 
-    @mock.patch("sonic_sdboot_utils.boot_assessment.set_oneshot")
+    @mock.patch("sonic_sdboot_utils.sdboot_config.set_oneshot")
     @mock.patch("sonic_sdboot_utils.boot_assessment.attempt_dhcp")
     @mock.patch("sonic_sdboot_utils.boot_assessment.reboot")
     def test_main_two_confs_both_bad(self, reboot, attempt_dhcp, set_os):

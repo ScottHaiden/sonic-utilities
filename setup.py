@@ -250,7 +250,7 @@ setup(
             'sonic-cli-gen = sonic_cli_gen.main:cli',
             'systemd-installer = sonic_sdboot_utils.install_main:main',
             'sonie-boot-assessment = sonic_sdboot_utils.boot_assessment:main',
-            'sonic-reset-bootcount = sonic_sdboot_utils.bootcount_reset_main:main',
+            'sonic-boot-control = sonic_sdboot_utils.boot_control_main:main',
         ]
     },
     install_requires=[

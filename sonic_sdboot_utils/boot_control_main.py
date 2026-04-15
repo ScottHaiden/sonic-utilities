@@ -1,11 +1,9 @@
 #!/usr/bin/env python3
 
 import argparse
-import json
 import pathlib
-import subprocess
 import sys
-import typing as t
+import uuid
 
 # Try to load them from path, or try to load them locally if running in a test.
 try:
@@ -15,30 +13,7 @@ except ModuleNotFoundError:
     import utils
     import sdboot_config
 
-
-def _run_bootctl() -> dict[str, t.Any]:
-    """Runs bootctl list --json=short and parses the json.
-
-  This is for mockability.
-  """
-    return json.loads(subprocess.check_output(["bootctl", "list", "--json=short"]))
-
-
-def _get_cur_boot() -> str:
-    bootlist = _run_bootctl()
-    selected = [conf for conf in bootlist if conf.get("isSelected")]
-    if (l := len(selected)) == 0:
-        return None
-    elif l > 1:
-        raise ValueError(f"got more than one 'selected' entry: {selected}")
-
-    entry = selected[0]
-    selected_stem = pathlib.Path(entry["id"]).stem
-    parsed_id = sdboot_config.SdbootEntry.from_stem(selected_stem)
-    stripped_id = sdboot_config.SdbootEntry(
-        identifier=parsed_id.identifier, bootcount=None
-    )
-    return f"{stripped_id.to_stem()}.conf"
+_SYSTEMD_BOOT_EFIVAR_UUID = uuid.UUID("4a67b082-0a4c-41cf-b6c7-440b29bb8c4f")
 
 
 def _parse_args() -> argparse.Namespace:
@@ -50,12 +25,26 @@ def _parse_args() -> argparse.Namespace:
             f"--no-{name}", action="store_false", dest=name.replace("-", "_")
         )
 
+    add_bool("dry-run", True)
+    add_bool("include-bootcount-in-oneshot", True)
+
     parser.add_argument(
         "--boot-loader-entries-dir",
         type=pathlib.Path,
         default=pathlib.Path("/boot/loader/entries"),
     )
-    add_bool("dry-run", True)
+    parser.add_argument(
+        "--efivars-path",
+        type=pathlib.Path,
+        default=pathlib.Path("/sys/firmware/efi/efivars"),
+    )
+
+    parser.add_argument(
+        "action",
+        type=str,
+        choices=["reset-bootcount", "set-next-boot"],
+        help="Desired action to perform.",
+    )
 
     return parser.parse_args()
 
@@ -63,7 +52,7 @@ def _parse_args() -> argparse.Namespace:
 def main(args: argparse.Namespace | None = None) -> None:
     args = args if args is not None else _parse_args()
 
-    cur_boot_id = _get_cur_boot()
+    cur_boot_id = sdboot_config.get_cur_boot()
     if cur_boot_id is None:
         sys.exit("Could not find selected boot!")
 
@@ -84,10 +73,26 @@ def main(args: argparse.Namespace | None = None) -> None:
     elif l > 1:
         sys.exit(f"Found multiple confs matching {cur_boot_id}: {matching}")
 
-    sdboot_config.reset_bootcount(
-        args.boot_loader_entries_dir / matching[0],
-        dry_run=args.dry_run,
-    )
+    match args.action:
+        case "reset-bootcount":
+            sdboot_config.reset_bootcount(
+                args.boot_loader_entries_dir / matching[0],
+                dry_run=args.dry_run,
+            )
+        case "set-next-boot":
+            oneshot_path = (
+                args.efivars_path / f"LoaderEntryOneShot-{_SYSTEMD_BOOT_EFIVAR_UUID}"
+            )
+            if oneshot_path.exists():
+                print("Not setting oneshot: Oneshot already set.", file=sys.stderr)
+                return
+            sdboot_config.set_oneshot(
+                to_entry(matching[0]),
+                include_bootcount=args.include_bootcount_in_oneshot,
+                dry_run=args.dry_run,
+            )
+        case _:
+            sys.exit(f"Unsupported action {args.action}")
 
 
 if __name__ == "__main__":

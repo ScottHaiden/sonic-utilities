@@ -57,20 +57,6 @@ def involuntary_reset():
     return True
 
 
-def set_oneshot(
-    entry: sdboot_config.SdbootEntry,
-    include_bootcount: bool,
-    dry_run: bool,
-):
-    """Sets the boot oneshot to the given entry."""
-    if include_bootcount:
-        ident = f"{entry.to_stem()}.conf"
-    else:
-        ident = f"{entry.identifier}.conf"
-    print(f"Setting oneshot to {ident}")
-    utils.run_cmd(["bootctl", "set-oneshot", ident], dry_run=dry_run)
-
-
 def attempt_dhcp(attempt_type: DHCPLength, dry_run: bool):
     """Calls the DHCP discovery script with the specified length in seconds."""
     ec = utils.run_cmd(
@@ -138,7 +124,7 @@ def main(args: argparse.Namespace | None = None) -> None:
             if is_bad:
                 attempt_dhcp(DHCPLength.SHORT, dry_run=args.dry_run)
             elif involuntary_reset():
-                set_oneshot(
+                sdboot_config.set_oneshot(
                     entry,
                     include_bootcount=args.include_bootcount_in_oneshot,
                     dry_run=args.dry_run,
@@ -163,14 +149,14 @@ def main(args: argparse.Namespace | None = None) -> None:
             if alt_bad:
                 attempt_dhcp(DHCPLength.SHORT, dry_run=args.dry_run)
             elif pri_bad:
-                set_oneshot(
+                sdboot_config.set_oneshot(
                     alt_entry,
                     include_bootcount=args.include_bootcount_in_oneshot,
                     dry_run=args.dry_run,
                 )
             # If we get here, neither pri nor alt were bad.
             elif involuntary_reset():
-                set_oneshot(
+                sdboot_config.set_oneshot(
                     pri_entry,
                     include_bootcount=args.include_bootcount_in_oneshot,
                     dry_run=args.dry_run,

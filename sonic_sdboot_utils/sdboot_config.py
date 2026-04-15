@@ -1,8 +1,12 @@
 """Class that encapsulates encoding and decoding Systemd Boot config files."""
 
+import json
 import pathlib
+import subprocess
 import sys
 import typing as t
+
+from . import utils
 
 
 class SdbootEntry:
@@ -74,6 +78,19 @@ class SdbootEntry:
 
     def __hash__(self):
         return hash((self.identifier, self.bootcount))
+
+
+def set_oneshot(
+    entry: SdbootEntry,
+    include_bootcount: bool,
+    dry_run: bool,
+):
+    """Sets the boot oneshot to the given entry."""
+    ident = "{}.conf".format(
+        entry.to_stem() if include_bootcount else entry.identifier
+    )
+    print(f"Setting oneshot to {ident}")
+    utils.run_cmd(["bootctl", "set-oneshot", ident], dry_run=dry_run)
 
 
 def reset_bootcount(
@@ -241,3 +258,33 @@ def find_configs(path: pathlib.Path) -> dict[str, SdbootConfig]:
         ret[conf.name] = config
 
     return ret
+
+
+def _run_bootctl() -> dict[str, t.Any]:
+    """Runs bootctl list --json=short and parses the json.
+
+  This is for mockability.
+  """
+    return json.loads(
+        subprocess.check_output(["bootctl", "list", "--json=short"])
+    )
+
+
+def get_cur_boot() -> str | None:
+    """Uses bootctl to determine the currently booted boot entry.
+
+  Returns:
+    The ID of the current boot.
+  """
+    bootlist = _run_bootctl()
+    selected = [conf for conf in bootlist if conf.get("isSelected")]
+    if (l := len(selected)) == 0:
+        return None
+    elif l > 1:
+        raise ValueError(f"got more than one 'selected' entry: {selected}")
+
+    entry = selected[0]
+    selected_stem = pathlib.Path(entry["id"]).stem
+    parsed_id = SdbootEntry.from_stem(selected_stem)
+    stripped_id = SdbootEntry(identifier=parsed_id.identifier, bootcount=None)
+    return f"{stripped_id.to_stem()}.conf"
