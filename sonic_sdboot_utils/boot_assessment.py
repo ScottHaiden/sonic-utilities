@@ -26,10 +26,6 @@ class DHCPLength(enum.Enum):
     LONG = 600
 
 
-def _to_entry(name: str) -> sdboot_config.SdbootEntry:
-    return sdboot_config.SdbootEntry.from_stem(pathlib.Path(name).stem)
-
-
 def _find_sonics(
     boot_loader_entries_dir: pathlib.Path,
 ) -> list[tuple[str, sdboot_config.SdbootConfig]]:
@@ -39,7 +35,10 @@ def _find_sonics(
 
     def yield_entries():
         for name, val in all_configs.items():
-            if _to_entry(name).identifier not in _WANTED_IDS:
+            if (
+                sdboot_config.SdbootEntry.from_filename(name).identifier
+                not in _WANTED_IDS
+            ):
                 continue
             yield name, val
 
@@ -115,7 +114,7 @@ def main(args: argparse.Namespace | None = None) -> None:
             attempt_dhcp(DHCPLength.LONG, dry_run=args.dry_run)
         case [primary]:
             name, config = primary
-            entry = _to_entry(name)
+            entry = sdboot_config.SdbootEntry.from_filename(name)
             is_bad = entry.is_bad()
             sdboot_config.reset_bootcount(
                 boot_loader_entries / name, dry_run=args.dry_run
@@ -135,7 +134,9 @@ def main(args: argparse.Namespace | None = None) -> None:
             # Check the state of both.
             pri_name, pri_conf = primary
             alt_name, alt_conf = alternate
-            pri_entry, alt_entry = map(_to_entry, [pri_name, alt_name])
+            pri_entry, alt_entry = map(
+                sdboot_config.SdbootEntry.from_filename, [pri_name, alt_name]
+            )
             pri_bad, alt_bad = pri_entry.is_bad(), alt_entry.is_bad()
 
             # Reset both.

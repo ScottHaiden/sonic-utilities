@@ -5,8 +5,12 @@ import pathlib
 import subprocess
 import sys
 import typing as t
+import uuid
 
 from . import utils
+
+_SDBOOT_EFIVAR_UUID = uuid.UUID("4a67b082-0a4c-41cf-b6c7-440b29bb8c4f")
+_EFIVARS_PATH = pathlib.Path("/sys/firmware/efi/efivars")
 
 
 class SdbootEntry:
@@ -61,6 +65,10 @@ class SdbootEntry:
 
         return cls(identifier=ident, bootcount=(rem, tot))
 
+    @classmethod
+    def from_filename(cls, fname: pathlib.Path | str) -> t.Self:
+        return cls.from_stem(pathlib.Path(fname).stem)
+
     def __repr__(self):
         return (
             "SdbootEntry("
@@ -98,7 +106,7 @@ def reset_bootcount(
     dry_run: bool,
 ):
     ok_bootcounts = {None, (1, 0)}
-    entry = SdbootEntry.from_stem(bootconf_path.stem)
+    entry = SdbootEntry.from_filename(bootconf_path)
     if entry.bootcount in ok_bootcounts:
         print(
             f"Not resetting boot count for {bootconf_path}: No need.",
@@ -124,6 +132,7 @@ class SdbootConfig:
         self,
         *,
         title: str,
+        version: str,
         sort_key: int,
         linux: pathlib.Path,
         initrd: pathlib.Path,
@@ -135,24 +144,11 @@ class SdbootConfig:
             return path
 
         self.title = title
+        self.version = version
         self.sort_key = sort_key
         self.linux = check_rel(linux)
         self.initrd = check_rel(initrd)
         self.options = options
-
-    @classmethod
-    def find_configs(cls, entries_dir: pathlib.Path) -> t.Dict[str, t.Self]:
-        if not entries_dir.is_dir():
-            raise FileNotFoundError(f"{entries_dir} is not a directory")
-
-        def get_id(conf: pathlib.Path):
-            name = conf.name
-            if not name.endswith(".conf"):
-                raise ValueError(f"{conf} is not a '.conf' file.")
-            return name[:-5]
-
-        confs = entries_dir.glob("*.conf")
-        return {get_id(conf): SdbootConfig.from_file(conf) for conf in confs}
 
     @classmethod
     def from_file(cls, path: pathlib.Path) -> t.Self:
@@ -171,6 +167,7 @@ class SdbootConfig:
 
         return cls(
             title=get("title"),
+            version=get("version"),
             sort_key=int(get("sort-key"), 0),
             linux=get("linux", pathlib.Path).relative_to("/"),
             initrd=get("initrd", pathlib.Path).relative_to("/"),
@@ -182,6 +179,7 @@ class SdbootConfig:
         """Parse an SdbootConfig from a dictionary."""
         return SdbootConfig(
             title=mapping["title"],
+            version=mapping["version"],
             sort_key=int(mapping["sort-key"], 0),
             linux=mapping["linux"],
             initrd=mapping["initrd"],
@@ -193,6 +191,7 @@ class SdbootConfig:
         return {
             "title": self.title,
             "sort-key": self.key_str(),
+            "version": self.version,
             "linux": self.linux,
             "initrd": self.initrd,
             "options": self.options,
@@ -206,6 +205,7 @@ class SdbootConfig:
         options = " ".join(self.options)
         with open(path, "wt") as f:
             f.write(f"title    {self.title}\n")
+            f.write(f"version  {self.version}\n")
             f.write(f"sort-key {self.key_str()}\n")
             f.write(f"linux    /{self.linux}\n")
             f.write(f"initrd   /{self.initrd}\n")
@@ -237,7 +237,7 @@ def find_configs(path: pathlib.Path) -> dict[str, SdbootConfig]:
     confs = path.glob("*.conf")
     for conf in confs:
         try:
-            entry = SdbootEntry.from_stem(conf.stem)
+            entry = SdbootEntry.from_filename(conf)
         except ValueError as x:
             print(
                 f"Failed to parse boot entry metadata from {conf}; skipping. error"
@@ -260,31 +260,53 @@ def find_configs(path: pathlib.Path) -> dict[str, SdbootConfig]:
     return ret
 
 
-def _run_bootctl() -> dict[str, t.Any]:
-    """Runs bootctl list --json=short and parses the json.
+def _read_efivar(
+    varname: str,
+    *,
+    uuid: uuid.UUID = _SDBOOT_EFIVAR_UUID,
+    efivars_path: pathlib.Path = _EFIVARS_PATH,
+) -> str:
+    path = efivars_path / f"{varname}-{uuid}"
 
-  This is for mockability.
-  """
-    return json.loads(
-        subprocess.check_output(["bootctl", "list", "--json=short"])
-    )
+    with open(path, "rb") as efivars_file:
+        contents: bytes = efivars_file.read()
+
+    if (l := len(contents)) < 4:
+        raise ValueError(
+            f"Invalid EFIVars file: Too short! (expected len >= 4, got {l}"
+        )
+
+    parsed = contents[4:].decode("utf-16")
+    if (l := len(parsed)) == 0:
+        raise ValueError("Invalid EFIVars file: Variable exists but is empty.")
+    if parsed[-1] != "\x00":
+        raise ValueError("Invalid EFIVars file: Variable is not null terminated.")
+
+    return parsed[:-1]
 
 
-def get_cur_boot() -> str | None:
+def get_oneshot(
+    efivars_path: pathlib.Path = _EFIVARS_PATH,
+) -> SdbootEntry | None:
+    try:
+        if cont := _read_efivar("LoaderEntryOneShot", efivars_path=efivars_path):
+            return SdbootEntry.from_filename(cont)
+        return None
+    except (ValueError, FileNotFoundError):
+        return None
+
+
+def get_cur_boot(
+    efivars_path: pathlib.Path = _EFIVARS_PATH,
+) -> SdbootEntry | None:
     """Uses bootctl to determine the currently booted boot entry.
 
   Returns:
     The ID of the current boot.
   """
-    bootlist = _run_bootctl()
-    selected = [conf for conf in bootlist if conf.get("isSelected")]
-    if (l := len(selected)) == 0:
+    try:
+        if cont := _read_efivar("LoaderEntrySelected", efivars_path=efivars_path):
+            return SdbootEntry.from_filename(cont)
         return None
-    elif l > 1:
-        raise ValueError(f"got more than one 'selected' entry: {selected}")
-
-    entry = selected[0]
-    selected_stem = pathlib.Path(entry["id"]).stem
-    parsed_id = SdbootEntry.from_stem(selected_stem)
-    stripped_id = SdbootEntry(identifier=parsed_id.identifier, bootcount=None)
-    return f"{stripped_id.to_stem()}.conf"
+    except (ValueError, FileNotFoundError):
+        return None

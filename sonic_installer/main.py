@@ -706,12 +706,15 @@ def install(url, force, skip_platform_check=False, skip_migration=False, skip_pa
 @sonic_installer.command('list')
 def list_command():
     """ Print installed images """
+    def maybe(s: str | None) -> str:
+        return "" if s is None else s
+
     bootloader = get_bootloader()
     images = bootloader.get_installed_images()
     curimage = bootloader.get_current_image()
     nextimage = bootloader.get_next_image()
-    click.echo("Current: " + curimage)
-    click.echo("Next: " + nextimage)
+    click.echo("Current: " + maybe(curimage))
+    click.echo("Next: " + maybe(nextimage))
     click.echo("Available: ")
     for image in images:
         if image:

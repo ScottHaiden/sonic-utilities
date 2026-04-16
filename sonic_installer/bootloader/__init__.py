@@ -4,6 +4,7 @@ from .aboot import AbootBootloader
 from .grub import GrubBootloader
 from .uboot import UbootBootloader
 from .sonie import SonieGrubBootloader
+from .systemd_boot import SystemdBootBootloader
 from .null import NullBootloader
 
 # Probe BMC first so a stray /host/grub/grub.cfg can't preempt it; detect() is
@@ -14,6 +15,7 @@ BOOTLOADERS = [
     AbootBootloader,
     GrubBootloader,
     UbootBootloader,
+    SystemdBootBootloader,
 ]
 
 def get_bootloader():

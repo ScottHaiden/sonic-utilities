@@ -15,61 +15,12 @@ _TESTDATA_DIR = pathlib.Path(__file__).parent / "sdboot_utils_testdata"
 
 class SdbootConfigTest(unittest.TestCase):
 
-    def golden_sonie_entry(self, is_default: bool = True):
-        return {
-            "type": "type1",
-            "id": "00-golden-sonie.conf",
-            "path": "/efi/loader/entries/00-golden-sonie.conf",
-            "root": "/efi",
-            "title": "SONIE (golden)",
-            "showTitle": "SONIE (golden)",
-            "sortKey": "0",
-            "linux": "/sonie-vs.efi",
-            "isReported": True,
-            "isDefault": is_default,
-            "isSelected": False,
-        }
-
-    def make_bootctl_entry(
+    def efivar_path(
         self,
-        identifier: str,
-        *,
-        reported: bool = True,
-        default: bool = False,
-        selected: bool = False,
-        title: str | None = None,
-        sort_key: str = "0xffffffffffffffff",
-        boot_count: tuple[int, int] | None = None,
-        entry_type: str = "type1",
-    ):
-        title = title if title is not None else identifier.replace(".conf", "")
-        ret = {
-            "type": entry_type,
-            "id": identifier,
-            "path": "/boot/loader/entries/sonic_a.conf",
-            "root": "/boot",
-            "title": title,
-            "showTitle": title,
-            "sortKey": sort_key,
-            "options": (
-                "root=UUID=22faf9ef-739a-4bf6-9f56-c38f3aae2cb4 rw"
-                " net.ifnames=0 biosdevname=0 loop=/image-A/fs.squashfs"
-                " loopfstype=squashfs systemd.unified_cgroup_hierarchy=0"
-                " apparmor=1 security=apparmor varlog_size=4096"
-                " usbcore.autosuspend=-1 console=tty0 console=ttyS0,115200n8"
-                " quiet processor.max_cstate=1 intel_idle.max_cstate=0"
-            ),
-            "linux": "/SONIC/vmlinuz-6.1.0-29-2-amd64",
-            "initrd": ["/SONIC/initrd.img-6.1.0-29-2-amd64"],
-            "isReported": reported,
-            "isDefault": default,
-            "isSelected": selected,
-        }
-
-        if boot_count is not None:
-            ret["truesLeft"], ret["triesDone"] = boot_count
-
-        return ret
+        efivars_dir: pathlib.Path,
+        entry_name: str,
+    ) -> pathlib.Path:
+        return efivars_dir / f"{entry_name}-{sdboot_config._SDBOOT_EFIVAR_UUID}"
 
     @contextlib.contextmanager
     def tempdir(self):
@@ -83,6 +34,7 @@ class SdbootConfigTest(unittest.TestCase):
         """Create a dummy sd-boot config with the given sort key."""
         return sdboot_config.SdbootConfig(
             title="dummy",
+            version="dummy",
             sort_key=sort_key,
             linux=pathlib.Path("dev/null"),
             initrd=pathlib.Path("dev/null"),
@@ -94,6 +46,7 @@ class SdbootConfigTest(unittest.TestCase):
         key = (1 << 64) - 1
         cfg = sdboot_config.SdbootConfig(
             title="Example",
+            version="exemplar",
             sort_key=key,
             linux=pathlib.Path("sonic/a/vmlinuz-6.18.14"),
             initrd=pathlib.Path("sonic/a/initrd-6.18.14"),
@@ -116,6 +69,7 @@ class SdbootConfigTest(unittest.TestCase):
         key = (1 << 64) - 1
         cfg = sdboot_config.SdbootConfig(
             title="Example",
+            version="example-version",
             sort_key=key,
             linux=pathlib.Path("sonic/a/vmlinuz-6.18.14"),
             initrd=pathlib.Path("sonic/a/initrd-6.18.14"),
@@ -144,6 +98,7 @@ class SdbootConfigTest(unittest.TestCase):
             config.to_dict(),
             {
                 "title": "sonic_a",
+                "version": "SONiC-OS-a",
                 "sort-key": "0xffffffffffffffff",
                 "linux": sonic_a / "vmlinuz-6.18.14-1rodete1-amd64",
                 "initrd": sonic_a / "initrd.img-6.18.14-1rodete1-amd64",
@@ -159,11 +114,11 @@ class SdbootConfigTest(unittest.TestCase):
 
     def test_find_configs_happypath(self):
         """Test that we can find all configs in a dir."""
-        confs = sdboot_config.SdbootConfig.find_configs(_TESTDATA_DIR)
+        confs = sdboot_config.find_configs(_TESTDATA_DIR)
         self.assertEqual(len(confs), 1)
-        self.assertIn("good_sdboot_config", confs)
+        self.assertIn("good_sdboot_config.conf", confs)
 
-        conf = confs.get("good_sdboot_config")
+        conf = confs.get("good_sdboot_config.conf")
         self.assertIsNotNone(conf)
 
         sonic_a = pathlib.Path("sonic/a")
@@ -171,6 +126,7 @@ class SdbootConfigTest(unittest.TestCase):
             conf.to_dict(),
             {
                 "title": "sonic_a",
+                "version": "SONiC-OS-a",
                 "sort-key": "0xffffffffffffffff",
                 "linux": sonic_a / "vmlinuz-6.18.14-1rodete1-amd64",
                 "initrd": sonic_a / "initrd.img-6.18.14-1rodete1-amd64",
@@ -186,7 +142,8 @@ class SdbootConfigTest(unittest.TestCase):
 
     def test_sdboot_config_key_format(self):
         conf = sdboot_config.SdbootConfig(
-            title="Title",
+            title="example-os",
+            version="example-os",
             sort_key=0,
             linux=pathlib.Path("dev/null"),
             initrd=pathlib.Path("dev/null"),
@@ -261,6 +218,7 @@ class SdbootConfigTest(unittest.TestCase):
                     ],
                     "sort-key": "0xffffffffffffffff",
                     "title": "sonic_a",
+                    "version": "SONiC-OS-a",
                 },
                 "sonic_b+1-0.conf": {
                     "initrd": pathlib.Path(
@@ -276,6 +234,7 @@ class SdbootConfigTest(unittest.TestCase):
                     ],
                     "sort-key": "0xfffffffffffffffe",
                     "title": "sonic_b",
+                    "version": "SONiC-OS-b",
                 },
             },
         )
@@ -392,119 +351,19 @@ class SdbootConfigTest(unittest.TestCase):
                 )
                 ren.assert_not_called()
 
-    @mock.patch("sonic_sdboot_utils.sdboot_config._run_bootctl")
-    def test_get_cur_boot_one_entry_a_selected(self, rb: mock.MagicMock):
-        rb.side_effect = [[
-            self.golden_sonie_entry(),
-            self.make_bootctl_entry("sonic_a.conf", selected=True),
-        ]]
-        self.assertEqual(sdboot_config.get_cur_boot(), "sonic_a.conf")
-        rb.assert_called_once()
+    @mock.patch("sonic_sdboot_utils.sdboot_config._read_efivar")
+    def test_get_cur_boot_one_entry_a_selected(self, read_efi: mock.MagicMock):
+        read_efi.side_effect = ["sonic_a.conf"]
+        self.assertEqual(
+            sdboot_config.get_cur_boot(), sdboot_config.SdbootEntry("sonic_a", None)
+        )
+        read_efi.assert_called_once()
 
-    @mock.patch("sonic_sdboot_utils.sdboot_config._run_bootctl")
-    def test_get_cur_boot_two_entries_a_selected(self, rb: mock.MagicMock):
-        rb.side_effect = [[
-            self.golden_sonie_entry(),
-            self.make_bootctl_entry("sonic_a.conf", selected=True),
-            self.make_bootctl_entry("sonic_b.conf", selected=False),
-        ]]
-        self.assertEqual(sdboot_config.get_cur_boot(), "sonic_a.conf")
-        rb.assert_called_once()
-
-    @mock.patch("sonic_sdboot_utils.sdboot_config._run_bootctl")
-    def test_get_cur_boot_two_entries_b_selected(self, rb: mock.MagicMock):
-        rb.side_effect = [[
-            self.golden_sonie_entry(),
-            self.make_bootctl_entry("sonic_a.conf", selected=False),
-            self.make_bootctl_entry("sonic_b.conf", selected=True),
-        ]]
-        self.assertEqual(sdboot_config.get_cur_boot(), "sonic_b.conf")
-        rb.assert_called_once()
-
-    @mock.patch("sonic_sdboot_utils.sdboot_config._run_bootctl")
-    def test_get_cur_boot_one_entry_none_selected(self, rb: mock.MagicMock):
-        rb.side_effect = [[
-            self.golden_sonie_entry(),
-            self.make_bootctl_entry("sonic_a.conf", selected=False),
-            self.make_bootctl_entry("sonic_b.conf", selected=False),
-        ]]
+    @mock.patch("sonic_sdboot_utils.sdboot_config._read_efivar")
+    def test_get_cur_boot_one_entry_none_selected(self, read_efi: mock.MagicMock):
+        read_efi.side_effect = [None]
         self.assertIsNone(sdboot_config.get_cur_boot())
-        rb.assert_called_once()
-
-    @mock.patch("sonic_sdboot_utils.sdboot_config._run_bootctl")
-    def test_get_cur_boot_one_entry_two_selected(self, rb: mock.MagicMock):
-        rb.side_effect = [[
-            self.golden_sonie_entry(),
-            self.make_bootctl_entry("sonic_a.conf", selected=True),
-            self.make_bootctl_entry("sonic_b.conf", selected=True),
-        ]]
-        with self.assertRaises(ValueError):
-            sdboot_config.get_cur_boot()
-        rb.assert_called_once()
-
-    @mock.patch("sonic_sdboot_utils.sdboot_config._run_bootctl")
-    def test_get_cur_boot_bootcount_workaround_a_selected(
-        self, rb: mock.MagicMock
-    ):
-        rb.side_effect = [[
-            self.golden_sonie_entry(),
-            self.make_bootctl_entry(
-                "sonic_b.conf",
-                reported=False,
-                boot_count=(1, 0),
-            ),
-            self.make_bootctl_entry(
-                "sonic_a.conf",
-                reported=False,
-                boot_count=(0, 1),
-            ),
-            self.make_bootctl_entry(
-                "sonic_a+1-0.conf",
-                reported=True,
-                boot_count=None,
-                selected=True,
-                entry_type="loader",
-            ),
-            self.make_bootctl_entry(
-                "sonic_b+1-0.conf",
-                reported=True,
-                boot_count=None,
-                entry_type="loader",
-            ),
-        ]]
-        self.assertEqual(sdboot_config.get_cur_boot(), "sonic_a.conf")
-
-    @mock.patch("sonic_sdboot_utils.sdboot_config._run_bootctl")
-    def test_get_cur_boot_bootcount_workaround_b_selected(
-        self, rb: mock.MagicMock
-    ):
-        rb.side_effect = [[
-            self.golden_sonie_entry(),
-            self.make_bootctl_entry(
-                "sonic_a.conf",
-                reported=False,
-                boot_count=(1, 0),
-            ),
-            self.make_bootctl_entry(
-                "sonic_b.conf",
-                reported=False,
-                boot_count=(0, 1),
-            ),
-            self.make_bootctl_entry(
-                "sonic_a+1-0.conf",
-                reported=True,
-                boot_count=None,
-                entry_type="loader",
-            ),
-            self.make_bootctl_entry(
-                "sonic_b+1-0.conf",
-                reported=True,
-                boot_count=None,
-                selected=True,
-                entry_type="loader",
-            ),
-        ]]
-        self.assertEqual(sdboot_config.get_cur_boot(), "sonic_b.conf")
+        read_efi.assert_called_once()
 
     @mock.patch("sonic_sdboot_utils.utils.run_cmd")
     def test_set_oneshot_include_withbootcount(self, run_cmd):
@@ -561,6 +420,108 @@ class SdbootConfigTest(unittest.TestCase):
                 ["bootctl", "set-oneshot", "sonic_a.conf"],
                 dry_run=dry_run,
             )
+
+    def test_read_efivar_happy_path(self):
+        contents = "A lovely golden retriever"
+        with self.tempdir() as efivars_dir:
+            with open(self.efivar_path(efivars_dir, "LoaderEntryCuteDog"), "wb") as f:
+                f.write(b"\x00" * 4)
+                f.write(contents.encode("utf-16-le"))
+                f.write("\x00".encode("utf-16-le"))
+
+            self.assertEqual(
+                sdboot_config._read_efivar(
+                    "LoaderEntryCuteDog",
+                    efivars_path=efivars_dir,
+                ),
+                contents,
+            )
+
+    def test_read_efivar_nonexistent(self):
+        with self.tempdir() as efivars_dir:
+            with self.assertRaises(FileNotFoundError):
+                sdboot_config._read_efivar(
+                    "LoaderEntryCuteDog", efivars_path=efivars_dir
+                )
+
+    def test_read_efivar_too_short(self):
+        with self.tempdir() as efivars_dir:
+            with open(self.efivar_path(efivars_dir, "LoaderEntryCuteDog"), "wb") as f:
+                f.write(b"\x00" * 3)
+            with self.assertRaisesRegex(ValueError, "Too short!"):
+                sdboot_config._read_efivar(
+                    "LoaderEntryCuteDog", efivars_path=efivars_dir
+                )
+
+    def test_read_efivar_bad_encoding(self):
+        with self.tempdir() as efivars_dir:
+            with open(self.efivar_path(efivars_dir, "LoaderEntryUglyDog"), "wb") as f:
+                f.write(b"\x00" * 4)
+                f.write(b"a mean chihuahua\x00")
+            with self.assertRaises(UnicodeDecodeError):
+                sdboot_config._read_efivar(
+                    "LoaderEntryUglyDog", efivars_path=efivars_dir
+                )
+
+    def test_read_efivar_not_null_terminated(self):
+        with self.tempdir() as efivars_dir:
+            with open(
+                self.efivar_path(efivars_dir, "LoaderEntryFuzzyRabbit"), "wb"
+            ) as f:
+                f.write(b"\x00" * 4)
+                f.write("French Lop".encode("utf-16-le"))
+            with self.assertRaises(ValueError):
+                sdboot_config._read_efivar(
+                    "LoaderEntryFuzzyRabbit", efivars_path=efivars_dir
+                )
+
+    @mock.patch("sonic_sdboot_utils.sdboot_config._read_efivar")
+    def test_get_oneshot_happy_path(self, re: mock.MagicMock):
+        with self.tempdir() as td:
+            re.side_effect = ["sonic_a+1-0.conf"]
+            self.assertEqual(
+                sdboot_config.get_oneshot(td),
+                sdboot_config.SdbootEntry("sonic_a", (1, 0)),
+            )
+            re.assert_called_with("LoaderEntryOneShot", efivars_path=td)
+
+    @mock.patch("sonic_sdboot_utils.sdboot_config._read_efivar")
+    def test_get_oneshot_parse_failure_ok(self, re: mock.MagicMock):
+        with self.tempdir() as td:
+            re.side_effect = [ValueError]
+            self.assertIsNone(sdboot_config.get_oneshot(td))
+            re.assert_called_with("LoaderEntryOneShot", efivars_path=td)
+
+    @mock.patch("sonic_sdboot_utils.sdboot_config._read_efivar")
+    def test_get_oneshot_efivar_missing_ok(self, re: mock.MagicMock):
+        with self.tempdir() as td:
+            re.side_effect = [FileNotFoundError]
+            self.assertIsNone(sdboot_config.get_oneshot(td))
+            re.assert_called_with("LoaderEntryOneShot", efivars_path=td)
+
+    @mock.patch("sonic_sdboot_utils.sdboot_config._read_efivar")
+    def test_get_selected_happy_path(self, re: mock.MagicMock):
+        with self.tempdir() as td:
+            re.side_effect = ["sonic_a+1-0.conf"]
+            self.assertEqual(
+                sdboot_config.get_cur_boot(td),
+                sdboot_config.SdbootEntry("sonic_a", (1, 0)),
+            )
+            re.assert_called_with("LoaderEntrySelected", efivars_path=td)
+
+    @mock.patch("sonic_sdboot_utils.sdboot_config._read_efivar")
+    def test_get_selected_parse_failure_ok(self, re: mock.MagicMock):
+        with self.tempdir() as td:
+            re.side_effect = [ValueError]
+            self.assertIsNone(sdboot_config.get_cur_boot(td))
+            re.assert_called_with("LoaderEntrySelected", efivars_path=td)
+
+    @mock.patch("sonic_sdboot_utils.sdboot_config._read_efivar")
+    def test_get_selected_efivar_missing_ok(self, re: mock.MagicMock):
+        with self.tempdir() as td:
+            re.side_effect = [FileNotFoundError]
+            self.assertIsNone(sdboot_config.get_cur_boot(td))
+            re.assert_called_with("LoaderEntrySelected", efivars_path=td)
 
 
 if __name__ == "__main__":

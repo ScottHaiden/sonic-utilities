@@ -41,6 +41,7 @@ class BootAssessmentTest(unittest.TestCase):
         """Create a dummy sd-boot config with the given sort key."""
         return sdboot_config.SdbootConfig(
             title="dummy",
+            version="dummy-ver",
             sort_key=sort_key,
             linux=pathlib.Path("dev/null"),
             initrd=pathlib.Path("dev/null"),

@@ -33,11 +33,12 @@ def _is_mount(path: pathlib.Path) -> bool:
     return path.is_mount()
 
 
-def ensure_mountpoints(
+def ensure_mountpoints_sonie(
     demo_mnt: pathlib.Path,
     boot: pathlib.Path = _BOOT,
     host: pathlib.Path = _HOST,
 ):
+    """Ensure requisite mountpoints to perform an install from SONIE."""
     install_env = utils.detect_install_environment()
 
     if not _is_mount(boot):
@@ -46,13 +47,12 @@ def ensure_mountpoints(
     try:
         utils.unmount_tree(host)
     except utils.UnmountError as x:
-        print(f"ensure_mountpoints failed: {x}")
+        print(f"ensure_mountpoints_sonie failed: {x}")
         raise InstallError(x)
 
-    if install_env == utils.InstallEnvironment.SONIE:
-        print("Running in SONIE, attempting to make / rprivate.")
-        if ec := utils.run_cmd(["mount", "--make-rprivate", "/"]):
-            print(f"Warning: Failed to make / rprivate (ec={ec})")
+    print("Running in SONIE, attempting to make / rprivate.")
+    if ec := utils.run_cmd(["mount", "--make-rprivate", "/"]):
+        print(f"Warning: Failed to make / rprivate (ec={ec})")
 
     if ec := utils.run_cmd(["mount", "--move", demo_mnt, host]):
         raise InstallError(f"Failed to move {demo_mnt} mount to {host}")
@@ -73,6 +73,25 @@ def ensure_mountpoints(
     entries.mkdir(parents=True, exist_ok=True)
 
 
+def ensure_mountpoints_sonic(
+    demo_mnt: pathlib.Path,
+    boot: pathlib.Path = _BOOT,
+    host: pathlib.Path = _HOST,
+):
+    """Ensure requisite mountpoints to perform an install from SONIC."""
+    missing = sorted(mp for mp in [boot, host] if not _is_mount(mp))
+    if missing:
+        raise InstallError(f"Missing mountpoints: {missing}")
+
+    host_boot = host / "boot"
+    host_boot.mkdir(exist_ok=True)
+
+    if _is_mount(host_boot):
+        utils.umount(host_boot)
+    utils.mount(boot, host_boot, options=["bind"])
+    (host_boot / "loader/entries").mkdir(parents=True, exist_ok=True)
+
+
 def _get_new_id(loader_entries: pathlib.Path) -> tuple[str, int]:
     """Scan the entries directory and find the appropriate ID and next sort key.
 
@@ -82,16 +101,12 @@ def _get_new_id(loader_entries: pathlib.Path) -> tuple[str, int]:
   - If both exist, return whichever one currently has the higher sort-key.
   """
 
-    # confs = sdboot_config.SdbootConfig.find_configs(loader_entries)
-    def get_id(name):
-        return sdboot_config.SdbootEntry.from_stem(
-            pathlib.Path(name).stem
-        ).identifier
-
     confs = sdboot_config.find_configs(loader_entries)
     confs = {
-        key: val for key, val in confs.items() if get_id(key) in _SONIC_IDS
+        sdboot_config.SdbootEntry.from_filename(key).identifier: val
+        for key, val in confs.items()
     }
+    confs = {key: val for key, val in confs.items() if key in _SONIC_IDS}
 
     # If we have no existing sonics, return "sonic_a"
     if not confs:
@@ -100,13 +115,17 @@ def _get_new_id(loader_entries: pathlib.Path) -> tuple[str, int]:
     # If we have one, return the other.
     if len(confs) == 1:
         key, val = confs.popitem()
-        retset = _SONIC_IDS - {get_id(key)}
+        retset = _SONIC_IDS - {key}
+        assert len(retset) == 1
         return retset.pop(), val.sort_key - 1
 
     # If we have two, find the highest sort key and return that one.
     allconfs = list(confs.items())
     allconfs.sort(key=lambda pair: pair[1].sort_key, reverse=True)
-    return get_id(allconfs[0][0]), allconfs[1][1].sort_key - 1
+    return (
+        allconfs[0][0],
+        allconfs[1][1].sort_key - 1,
+    )
 
 
 def _install_boot_artifacts(
@@ -144,6 +163,7 @@ def bootloader_menu_config(
     *,
     linux: pathlib.Path,
     initrd: pathlib.Path,
+    version: str,
     root_arg: str,
     fs_squashfs: pathlib.Path,
     extra_kernel_args: list[str],
@@ -154,10 +174,13 @@ def bootloader_menu_config(
   Args:
     linux: path to linux kernel, relative to |boot_path|.
     initrd: path to initrd, relative to |boot_path|.
+    version: The version of the new OS veing installed.
     root_arg: Argument to identify the new filesystem's root device (eg.
       "UUID=$UUID" or LABEL=fslabel)
     fs_squashfs: Argument to pass to loop= to identify the loop dev to mount,
       relative to the root device's root filesystem.
+    extra_kernel_args: Additional kernel args to apply in the config.
+    boot_path: Path to /boot directory.
   """
     loader_entries = boot_path / "loader/entries"
 
@@ -187,6 +210,7 @@ def bootloader_menu_config(
 
     conf = sdboot_config.SdbootConfig(
         title=new_id,
+        version=version,
         sort_key=sort_key,
         linux=linux,
         initrd=initrd,
@@ -234,8 +258,15 @@ def _parse_args(argv: list[str] | None = None) -> argparse.ArgumentParser:
         required=True,
         help=(
             "Name of the directory within the new SONIC corresponding to the new"
-            " image version."
+            " install."
         ),
+    )
+    parser.add_argument(
+        "-I",
+        "--image-version",
+        type=str,
+        required=True,
+        help="Version of the image to be installed.",
     )
     parser.add_argument(
         "-L",
@@ -273,7 +304,11 @@ def main(args: argparse.Namespace | None = None) -> None:
 
     demo_uuid = utils.get_dev_uuid(args.demo_dev)
 
-    ensure_mountpoints(args.demo_dir, args.boot_dir, args.host_dir)
+    match env:
+        case utils.InstallEnvironment.SONIE:
+            ensure_mountpoints_sonie(args.demo_dir, args.boot_dir, args.host_dir)
+        case utils.InstallEnvironment.SONIC:
+            ensure_mountpoints_sonic(args.demo_dir, args.boot_dir, args.host_dir)
 
     # TODO(scotthaiden): Implement separate dirs per install slot with cleanup.
     host_boot = args.host_dir / "boot"
@@ -285,6 +320,7 @@ def main(args: argparse.Namespace | None = None) -> None:
     )
     bootloader_menu_config(
         linux=linux.relative_to(host_boot),
+        version=args.image_version,
         initrd=initrd.relative_to(host_boot),
         root_arg=f"UUID={demo_uuid}",
         fs_squashfs=args.loop_squash_file,

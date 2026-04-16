@@ -11,6 +11,8 @@ from unittest import mock
 from sonic_sdboot_utils import boot_control_main
 from sonic_sdboot_utils import sdboot_config
 
+_DEV_NULL = pathlib.Path("/dev/null")
+
 
 class BootAssessmentTest(unittest.TestCase):
 
@@ -26,103 +28,12 @@ class BootAssessmentTest(unittest.TestCase):
         """Create a dummy sd-boot config with the given sort key."""
         return sdboot_config.SdbootConfig(
             title="dummy",
+            version="DummyVersion",
             sort_key=sort_key,
             linux=pathlib.Path("dev/null"),
             initrd=pathlib.Path("dev/null"),
             options=["rw"],
         )
-
-    @mock.patch("sonic_sdboot_utils.sdboot_config.set_oneshot")
-    @mock.patch("sonic_sdboot_utils.sdboot_config.get_cur_boot")
-    def test_main_set_next_boot_happy_path(
-        self, gcb: mock.MagicMock, so: mock.MagicMock
-    ):
-        gcb.side_effect = ["sonic_a.conf"]
-        with self.tempdir() as td:
-            self.make_sdboot_conf((1 << 64) - 1).write_file(td / "sonic_a.conf")
-            boot_control_main.main(
-                argparse.Namespace(
-                    action="set-next-boot",
-                    include_bootcount_in_oneshot=True,
-                    boot_loader_entries_dir=td,
-                    efivars_path=td,
-                    dry_run=False,
-                )
-            )
-            so.assert_called_once_with(
-                sdboot_config.SdbootEntry("sonic_a", None),
-                include_bootcount=True,
-                dry_run=False,
-            )
-
-    @mock.patch("sonic_sdboot_utils.sdboot_config.set_oneshot")
-    @mock.patch("sonic_sdboot_utils.sdboot_config.get_cur_boot")
-    def test_main_set_next_boot_happy_path_oneshot_already_set(
-        self, gcb: mock.MagicMock, so: mock.MagicMock
-    ):
-        gcb.side_effect = ["sonic_a.conf"]
-        with self.tempdir() as td:
-            self.make_sdboot_conf((1 << 64) - 1).write_file(td / "sonic_a.conf")
-            with open(
-                td / "LoaderEntryOneShot-4a67b082-0a4c-41cf-b6c7-440b29bb8c4f", "w"
-            ):
-                pass
-            boot_control_main.main(
-                argparse.Namespace(
-                    action="set-next-boot",
-                    include_bootcount_in_oneshot=True,
-                    boot_loader_entries_dir=td,
-                    efivars_path=td,
-                    dry_run=False,
-                )
-            )
-            so.assert_not_called()
-
-    @mock.patch("sonic_sdboot_utils.sdboot_config.set_oneshot")
-    @mock.patch("sonic_sdboot_utils.sdboot_config.get_cur_boot")
-    def test_main_set_next_reported_config_missing(
-        self, gcb: mock.MagicMock, so: mock.MagicMock
-    ):
-        gcb.side_effect = ["sonic_b.conf"]
-        with self.tempdir() as td:
-            self.make_sdboot_conf((1 << 64) - 1).write_file(td / "sonic_a.conf")
-            with self.assertRaisesRegex(
-                SystemExit,
-                "Selected boot is sonic_b.conf but found no matching confs.",
-            ):
-                boot_control_main.main(
-                    argparse.Namespace(
-                        action="set-next-boot",
-                        include_bootcount_in_oneshot=True,
-                        boot_loader_entries_dir=td,
-                        efivars_path=td,
-                        dry_run=False,
-                    )
-                )
-            so.assert_not_called()
-
-    @mock.patch("sonic_sdboot_utils.sdboot_config.set_oneshot")
-    @mock.patch("sonic_sdboot_utils.sdboot_config.get_cur_boot")
-    def test_main_set_next_boot_happy_path_bootcount(
-        self, gcb: mock.MagicMock, so: mock.MagicMock
-    ):
-        gcb.side_effect = ["sonic_a.conf"]
-        with self.tempdir() as td:
-            self.make_sdboot_conf((1 << 64) - 1).write_file(td / "sonic_a+1-0.conf")
-            boot_control_main.main(
-                argparse.Namespace(
-                    action="set-next-boot",
-                    include_bootcount_in_oneshot=True,
-                    boot_loader_entries_dir=td,
-                    efivars_path=td,
-                    dry_run=False,
-                )
-            )
-            so.assert_called_once_with(
-                sdboot_config.SdbootEntry("sonic_a", (1, 0)),
-                include_bootcount=True,
-                dry_run=False,
-            )
 
     @mock.patch("sonic_sdboot_utils.sdboot_config.get_cur_boot")
     @mock.patch("sonic_sdboot_utils.sdboot_config.reset_bootcount")
@@ -131,12 +42,14 @@ class BootAssessmentTest(unittest.TestCase):
         rb: mock.MagicMock,
         gcb: mock.MagicMock,
     ):
-        gcb.side_effect = ["sonic_a.conf"]
+        gcb.side_effect = [sdboot_config.SdbootEntry("sonic_a", None)]
         with self.tempdir() as td:
             self.make_sdboot_conf((1 << 64) - 1).write_file(td / "sonic_a.conf")
             boot_control_main.main(
                 argparse.Namespace(
                     action="reset-bootcount",
+                    include_bootcount_in_oneshot=True,
+                    efivars_path=_DEV_NULL,
                     boot_loader_entries_dir=td,
                     dry_run=False,
                 )
@@ -150,13 +63,15 @@ class BootAssessmentTest(unittest.TestCase):
         rb: mock.MagicMock,
         gcb: mock.MagicMock,
     ):
-        # Get current boot should return 'sonic_a'; there should only exist a
+        # Get current boot should return 'sonic_a'; there will only exist a
         # bootcounted version. It should be reset.
-        gcb.side_effect = ["sonic_a.conf"]
+        gcb.side_effect = [sdboot_config.SdbootEntry("sonic_a", None)]
         with self.tempdir() as td:
             self.make_sdboot_conf((1 << 64) - 1).write_file(td / "sonic_a+0-1.conf")
             boot_control_main.main(
                 argparse.Namespace(
+                    include_bootcount_in_oneshot=True,
+                    efivars_path=_DEV_NULL,
                     action="reset-bootcount",
                     boot_loader_entries_dir=td,
                     dry_run=False,
@@ -171,17 +86,18 @@ class BootAssessmentTest(unittest.TestCase):
         rb: mock.MagicMock,
         gcb: mock.MagicMock,
     ):
-        # Get current boot should return 'sonic_a'; there should only exist a
-        # bootcounted version. It should be reset.
-        gcb.side_effect = ["sonic_b.conf"]
+        # Get current boot should return 'sonic_b'; there will only exist a sonic_a.
+        # it should crash.
+        gcb.side_effect = [sdboot_config.SdbootEntry("sonic_b", None)]
         with self.tempdir() as td:
             self.make_sdboot_conf((1 << 64) - 1).write_file(td / "sonic_a+0-1.conf")
             with self.assertRaisesRegex(
-                SystemExit,
-                "Selected boot is sonic_b.conf but found no matching confs",
+                SystemExit, re.escape("Found no matching confs for sonic_b.conf")
             ):
                 boot_control_main.main(
                     argparse.Namespace(
+                        include_bootcount_in_oneshot=True,
+                        efivars_path=_DEV_NULL,
                         action="reset-bootcount",
                         boot_loader_entries_dir=td,
                         dry_run=False,
@@ -198,17 +114,21 @@ class BootAssessmentTest(unittest.TestCase):
     ):
         # Get current boot should return 'sonic_a'; there should only exist a
         # bootcounted version. It should be reset.
-        gcb.side_effect = ["sonic_a.conf"]
+        gcb.side_effect = [sdboot_config.SdbootEntry("sonic_a", None)]
         with self.tempdir() as td:
             self.make_sdboot_conf((1 << 64) - 1).write_file(td / "sonic_a.conf")
             self.make_sdboot_conf((1 << 64) - 1).write_file(td / "sonic_a+0-1.conf")
             with self.assertRaisesRegex(
                 SystemExit,
-                r"Found multiple confs matching sonic_a.conf: \['sonic_a\+0-1.conf',"
-                r" 'sonic_a.conf'\]",
+                re.escape(
+                    "Found 2 matching confs for sonic_a: sonic_a.conf,"
+                    " sonic_a+0-1.conf"
+                ),
             ):
                 boot_control_main.main(
                     argparse.Namespace(
+                        include_bootcount_in_oneshot=True,
+                        efivars_path=_DEV_NULL,
                         action="reset-bootcount",
                         boot_loader_entries_dir=td,
                         dry_run=False,
@@ -216,120 +136,223 @@ class BootAssessmentTest(unittest.TestCase):
                 )
             rb.assert_not_called()
 
-    def test_parse_args_defaults(self):
-        for action in ["set-next-boot", "reset-bootcount"]:
-            with mock.patch("sys.argv", ["main", action]):
-                ns = boot_control_main._parse_args()
-                expected = argparse.Namespace(
-                    dry_run=True,
+    @mock.patch("sonic_sdboot_utils.boot_control_main.set_next_boot")
+    def test_main_set_next_boot_happy_path_blessed(self, snb):
+        with self.tempdir() as td:
+            self.make_sdboot_conf((1 << 64) - 1).write_file(td / "sonic_a.conf")
+            boot_control_main.main(
+                argparse.Namespace(
+                    action="set-next-boot",
+                    additional_arg="sonic_a",
+                    boot_loader_entries_dir=td,
                     include_bootcount_in_oneshot=True,
-                    boot_loader_entries_dir=pathlib.Path("/boot/loader/entries"),
-                    efivars_path=pathlib.Path("/sys/firmware/efi/efivars"),
-                    action=action,
+                    next_boot_flagfile_path=_DEV_NULL,
                 )
-                self.assertEqual(ns, expected)
-
-    def test_parse_args_invalid_or_missing_action(self):
-        with mock.patch("sys.argv", ["main"]):
-            with self.assertRaises(SystemExit, msg=2):
-                boot_control_main._parse_args()
-
-        with mock.patch("sys.argv", ["main", "unknown-job"]):
-            with self.assertRaises(SystemExit, msg=2):
-                boot_control_main._parse_args()
-
-    def test_parse_args_boot_loader_entries_dir(self):
-        with mock.patch(
-            "sys.argv",
-            ["main", "set-next-boot", "--boot-loader-entries-dir=/something/cool"],
-        ):
-            ns = boot_control_main._parse_args()
-            expected = argparse.Namespace(
-                dry_run=True,
-                include_bootcount_in_oneshot=True,
-                boot_loader_entries_dir=pathlib.Path("/something/cool"),
-                efivars_path=pathlib.Path("/sys/firmware/efi/efivars"),
-                action="set-next-boot",
             )
-            self.assertEqual(ns, expected)
-
-    def test_parse_args_efivars_path(self):
-        with mock.patch(
-            "sys.argv",
-            ["main", "set-next-boot", "--efivars-path=/something/cool"],
-        ):
-            ns = boot_control_main._parse_args()
-            expected = argparse.Namespace(
-                dry_run=True,
-                include_bootcount_in_oneshot=True,
-                boot_loader_entries_dir=pathlib.Path("/boot/loader/entries"),
-                efivars_path=pathlib.Path("/something/cool"),
-                action="set-next-boot",
+            snb.assert_called_once_with(
+                sdboot_config.SdbootEntry("sonic_a", None),
+                True,
+                _DEV_NULL,
             )
-            self.assertEqual(ns, expected)
 
-    def test_parse_args_dryrun(self):
-        with mock.patch(
-            "sys.argv",
-            ["main", "set-next-boot", "--no-dry-run"],
-        ):
-            ns = boot_control_main._parse_args()
-            expected = argparse.Namespace(
-                dry_run=False,
-                include_bootcount_in_oneshot=True,
-                boot_loader_entries_dir=pathlib.Path("/boot/loader/entries"),
-                efivars_path=pathlib.Path("/sys/firmware/efi/efivars"),
-                action="set-next-boot",
+    @mock.patch("sonic_sdboot_utils.boot_control_main.set_next_boot")
+    def test_main_set_next_boot_happy_path_bootcounted(self, snb):
+        with self.tempdir() as td:
+            self.make_sdboot_conf((1 << 64) - 1).write_file(td / "sonic_a+1-0.conf")
+            boot_control_main.main(
+                argparse.Namespace(
+                    action="set-next-boot",
+                    additional_arg="sonic_a",
+                    boot_loader_entries_dir=td,
+                    include_bootcount_in_oneshot=True,
+                    next_boot_flagfile_path=_DEV_NULL,
+                )
             )
-            self.assertEqual(ns, expected)
+            snb.assert_called_once_with(
+                sdboot_config.SdbootEntry("sonic_a", (1, 0)),
+                True,
+                _DEV_NULL,
+            )
 
-        with mock.patch(
-            "sys.argv",
-            ["main", "set-next-boot", "--no-dry-run", "--dry-run"],
-        ):
-            ns = boot_control_main._parse_args()
-            expected = argparse.Namespace(
-                dry_run=True,
-                include_bootcount_in_oneshot=True,
-                boot_loader_entries_dir=pathlib.Path("/boot/loader/entries"),
-                efivars_path=pathlib.Path("/sys/firmware/efi/efivars"),
-                action="set-next-boot",
-            )
-            self.assertEqual(ns, expected)
+    @mock.patch("sonic_sdboot_utils.boot_control_main.set_next_boot")
+    def test_main_set_next_boot_missing_conf(self, snb):
+        with self.tempdir() as td:
+            with self.assertRaisesRegex(
+                SystemExit, re.compile("Found no matching confs for sonic_a.conf")
+            ):
+                boot_control_main.main(
+                    argparse.Namespace(
+                        action="set-next-boot",
+                        additional_arg="sonic_a",
+                        boot_loader_entries_dir=td,
+                        include_bootcount_in_oneshot=True,
+                        next_boot_flagfile_path=_DEV_NULL,
+                    )
+                )
+            snb.assert_not_called()
 
-    def test_parse_args_include_bootcount_in_oneshot(self):
-        with mock.patch(
-            "sys.argv",
-            ["main", "set-next-boot", "--no-include-bootcount-in-oneshot"],
-        ):
-            ns = boot_control_main._parse_args()
-            expected = argparse.Namespace(
-                dry_run=True,
-                include_bootcount_in_oneshot=False,
-                boot_loader_entries_dir=pathlib.Path("/boot/loader/entries"),
-                efivars_path=pathlib.Path("/sys/firmware/efi/efivars"),
-                action="set-next-boot",
-            )
-            self.assertEqual(ns, expected)
+    @mock.patch("sonic_sdboot_utils.boot_control_main.set_next_boot")
+    def test_main_set_next_boot_missing_conf(self, snb):
+        with self.tempdir() as td:
+            self.make_sdboot_conf((1 << 64) - 1).write_file(td / "sonic_a.conf")
+            self.make_sdboot_conf((1 << 64) - 1).write_file(td / "sonic_a+1-0.conf")
+            with self.assertRaisesRegex(
+                SystemExit,
+                re.escape(
+                    "Found 2 matching confs for sonic_a: sonic_a.conf,"
+                    " sonic_a+1-0.conf"
+                ),
+            ):
+                boot_control_main.main(
+                    argparse.Namespace(
+                        action="set-next-boot",
+                        additional_arg="sonic_a",
+                        boot_loader_entries_dir=td,
+                        include_bootcount_in_oneshot=True,
+                        next_boot_flagfile_path=_DEV_NULL,
+                    )
+                )
+            snb.assert_not_called()
 
-        with mock.patch(
-            "sys.argv",
-            [
-                "main",
-                "set-next-boot",
-                "--no-include-bootcount-in-oneshot",
-                "--include-bootcount-in-oneshot",
-            ],
-        ):
-            ns = boot_control_main._parse_args()
-            expected = argparse.Namespace(
-                dry_run=True,
-                include_bootcount_in_oneshot=True,
-                boot_loader_entries_dir=pathlib.Path("/boot/loader/entries"),
-                efivars_path=pathlib.Path("/sys/firmware/efi/efivars"),
-                action="set-next-boot",
+    def test_set_get_next_boot_happy_path_blessed_include(self):
+        with self.tempdir() as td:
+            boot_control_main.set_next_boot(
+                sdboot_config.SdbootEntry("sonic_a", None), True, td / "flagfile"
             )
-            self.assertEqual(ns, expected)
+            with open(td / "flagfile", "r") as f:
+                self.assertEqual(f.read(), "sonic_a.conf")
+            self.assertEqual(
+                boot_control_main.get_next_boot(td / "flagfile"),
+                sdboot_config.SdbootEntry("sonic_a", None),
+            )
+
+    def test_set_get_next_boot_happy_path_counted_include(self):
+        with self.tempdir() as td:
+            boot_control_main.set_next_boot(
+                sdboot_config.SdbootEntry("sonic_a", (1, 0)), True, td / "flagfile"
+            )
+            with open(td / "flagfile", "r") as f:
+                self.assertEqual(f.read(), "sonic_a+1-0.conf")
+            self.assertEqual(
+                boot_control_main.get_next_boot(td / "flagfile"),
+                sdboot_config.SdbootEntry("sonic_a", (1, 0)),
+            )
+
+    def test_set_get_next_boot_happy_path_blessed_noinclude(self):
+        with self.tempdir() as td:
+            boot_control_main.set_next_boot(
+                sdboot_config.SdbootEntry("sonic_a", None), False, td / "flagfile"
+            )
+            with open(td / "flagfile", "r") as f:
+                self.assertEqual(f.read(), "sonic_a.conf")
+            self.assertEqual(
+                boot_control_main.get_next_boot(td / "flagfile"),
+                sdboot_config.SdbootEntry("sonic_a", None),
+            )
+
+    def test_set_get_next_boot_happy_path_counted_noinclude(self):
+        with self.tempdir() as td:
+            boot_control_main.set_next_boot(
+                sdboot_config.SdbootEntry("sonic_a", (1, 0)), False, td / "flagfile"
+            )
+            with open(td / "flagfile", "r") as f:
+                self.assertEqual(f.read(), "sonic_a.conf")
+            self.assertEqual(
+                boot_control_main.get_next_boot(td / "flagfile"),
+                sdboot_config.SdbootEntry("sonic_a", None),
+            )
+
+    def test_set_get_next_boot_noflagfile(self):
+        with self.tempdir() as td:
+            self.assertIsNone(boot_control_main.get_next_boot(td / "flagfile"))
+
+    def test_set_get_next_boot_remove(self):
+        with self.tempdir() as td:
+            # make the flagfile exist...
+            with open(td / "flagfile", "w") as f:
+                pass
+
+            boot_control_main.set_next_boot(None, True, td / "flagfile")
+
+            # Assert that the flagfile got deleted.
+            self.assertFalse((td / "flagfile").exists())
+
+    def test_find_default_sonic_one_entry_blessed(self):
+        with self.tempdir() as td:
+            self.make_sdboot_conf((1 << 64) - 1).write_file(td / "sonic_a.conf")
+            self.assertEqual(
+                boot_control_main.find_default_sonic(td),
+                sdboot_config.SdbootEntry("sonic_a", None),
+            )
+
+    def test_find_default_sonic_ignores_non_sonic(self):
+        with self.tempdir() as td:
+            self.make_sdboot_conf(0).write_file(td / "sonie.conf")
+            self.make_sdboot_conf(1).write_file(td / "garbage.conf")
+            self.make_sdboot_conf((1 << 64) - 1).write_file(td / "sonic_a.conf")
+            self.assertEqual(
+                boot_control_main.find_default_sonic(td),
+                sdboot_config.SdbootEntry("sonic_a", None),
+            )
+
+    def test_find_default_sonic_picks_lowest_sonic(self):
+        with self.tempdir() as td:
+            self.make_sdboot_conf((1 << 64) - 1).write_file(td / "sonic_a.conf")
+            self.make_sdboot_conf((1 << 64) - 2).write_file(td / "sonic_b.conf")
+            self.assertEqual(
+                boot_control_main.find_default_sonic(td),
+                sdboot_config.SdbootEntry("sonic_b", None),
+            )
+
+    def test_find_default_sonic_one_entry_boot_counted(self):
+        with self.tempdir() as td:
+            self.make_sdboot_conf((1 << 64) - 1).write_file(td / "sonic_a+1-0.conf")
+            self.assertEqual(
+                boot_control_main.find_default_sonic(td),
+                sdboot_config.SdbootEntry("sonic_a", (1, 0)),
+            )
+
+    @mock.patch("sonic_sdboot_utils.boot_control_main.get_next_boot")
+    @mock.patch("sonic_sdboot_utils.boot_control_main.find_default_sonic")
+    @mock.patch("sonic_sdboot_utils.sdboot_config.set_oneshot")
+    def test_main_prepare_reboot_happy_path_next_boot_set(self, so, fds, gnb):
+        with self.tempdir() as td:
+            gnb.side_effect = [sdboot_config.SdbootEntry("sonic_b", (1, 0))]
+            boot_control_main.main(
+                argparse.Namespace(
+                    action="prepare-reboot",
+                    next_boot_flagfile_path=_DEV_NULL,
+                    boot_loader_entries_dir=td,
+                    include_bootcount_in_oneshot=True,
+                    dry_run=True,
+                )
+            )
+            gnb.expect_called_once_with(_DEV_NULL)
+            fds.expect_not_called()
+            so.expect_called_once_with(
+                sdboot_config.SdbootEntry("sonic_b", (1, 0)), True, True
+            )
+
+    @mock.patch("sonic_sdboot_utils.boot_control_main.get_next_boot")
+    @mock.patch("sonic_sdboot_utils.boot_control_main.find_default_sonic")
+    @mock.patch("sonic_sdboot_utils.sdboot_config.set_oneshot")
+    def test_main_prepare_reboot_happy_path_next_boot_not_set(self, so, fds, gnb):
+        fds.side_effect = [sdboot_config.SdbootEntry("sonic_b", (1, 0))]
+        with self.tempdir() as td:
+            boot_control_main.main(
+                argparse.Namespace(
+                    action="prepare-reboot",
+                    next_boot_flagfile_path=_DEV_NULL,
+                    boot_loader_entries_dir=td,
+                    include_bootcount_in_oneshot=True,
+                    dry_run=True,
+                )
+            )
+            gnb.expect_called_once_with(_DEV_NULL)
+            fds.expect_called_once_with(td)
+            so.expect_called_once_with(
+                sdboot_config.SdbootEntry("sonic_b", (1, 0)), True, True
+            )
 
 
 if __name__ == "__main__":

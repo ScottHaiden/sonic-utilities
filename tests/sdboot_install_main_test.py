@@ -2,6 +2,7 @@
 
 import collections
 import pathlib
+import re
 import tempfile
 import unittest
 from unittest import mock
@@ -9,7 +10,6 @@ from unittest import mock
 from sonic_sdboot_utils import install_main
 from sonic_sdboot_utils import sdboot_config
 from sonic_sdboot_utils import utils
-
 
 _UINT64_MAX = (1 << 64) - 1
 
@@ -20,6 +20,17 @@ def _is_mount_override(mounts):
     return lambda path: path in paths
 
 
+def _mount_override(valids):
+    """Returns an "is_mount" override that just checks for specific arguments."""
+
+    def inner(*args, **kwargs):
+        if (args, kwargs) in valids:
+            return
+        raise utils.MountError()
+
+    return inner
+
+
 class MainTest(unittest.TestCase):
     """Unit tests for the install functions."""
 
@@ -27,6 +38,7 @@ class MainTest(unittest.TestCase):
         """Create a dummy sd-boot config with the given sort key."""
         return sdboot_config.SdbootConfig(
             title="dummy",
+            version="DummyVersion",
             sort_key=sort_key,
             linux=pathlib.Path("dev/null"),
             initrd=pathlib.Path("dev/null"),
@@ -42,7 +54,7 @@ class MainTest(unittest.TestCase):
         with self.assertRaisesRegex(
             install_main.InstallError, "/boot is not mounted"
         ):
-            install_main.ensure_mountpoints(pathlib.Path("/tmp/something"))
+            install_main.ensure_mountpoints_sonie(pathlib.Path("/tmp/something"))
 
     @mock.patch("sonic_sdboot_utils.utils.mount")
     @mock.patch("sonic_sdboot_utils.utils.run_cmd")
@@ -75,7 +87,7 @@ class MainTest(unittest.TestCase):
             run_cmd.side_effect = mock_run_cmd
             mount.return_value = None
 
-            install_main.ensure_mountpoints(
+            install_main.ensure_mountpoints_sonie(
                 pathlib.Path(demo), pathlib.Path(boot), pathlib.Path(host)
             )
 
@@ -114,7 +126,7 @@ class MainTest(unittest.TestCase):
             mount.return_value = None
 
             with self.assertRaisesRegex(install_main.InstallError, ""):
-                install_main.ensure_mountpoints(
+                install_main.ensure_mountpoints_sonie(
                     pathlib.Path(demo), pathlib.Path(boot), pathlib.Path(host)
                 )
 
@@ -138,6 +150,9 @@ class MainTest(unittest.TestCase):
             bpath = pathlib.Path(boot)
             hpath = pathlib.Path(host)
             is_mount.side_effect = _is_mount_override([bpath])
+            mount.side_effect = _mount_override(
+                [((bpath, hpath / "boot"), {"options": ["bind"]})]
+            )
 
             def mock_run_cmd(args):
                 valids = {
@@ -146,25 +161,144 @@ class MainTest(unittest.TestCase):
                 }
                 return 0 if tuple(args) in valids else 1
 
-            def mock_mount(*args, **kwargs):
-                valids = [((bpath, hpath / "boot"), {"options": ["bind"]})]
-                if (args, kwargs) in valids:
-                    return
-
-                raise utils.MountError()
-
-            mount.side_effect = mock_mount
-
             run_cmd.side_effect = mock_run_cmd
             mount.return_value = None
 
-            install_main.ensure_mountpoints(
-                pathlib.Path(demo), pathlib.Path(boot), pathlib.Path(host)
-            )
+            install_main.ensure_mountpoints_sonie(dpath, bpath, hpath)
 
             mount.assert_has_calls(
                 [mock.call(bpath, hpath / "boot", options=["bind"])]
             )
+
+    @mock.patch("sonic_sdboot_utils.utils.umount")
+    @mock.patch("sonic_sdboot_utils.utils.mount")
+    @mock.patch("sonic_sdboot_utils.install_main._is_mount")
+    def test_ensure_mountpoints_sonic_happy_path(self, is_mount, mount, umount):
+        with (
+            tempfile.TemporaryDirectory() as demo,
+            tempfile.TemporaryDirectory() as boot,
+            tempfile.TemporaryDirectory() as host,
+        ):
+            dpath = pathlib.Path(demo)
+            bpath = pathlib.Path(boot)
+            hpath = pathlib.Path(host)
+            is_mount.side_effect = _is_mount_override([bpath, hpath])
+            mount.side_effect = _mount_override(
+                [((bpath, hpath / "boot"), {"options": ["bind"]})]
+            )
+
+            install_main.ensure_mountpoints_sonic(dpath, bpath, hpath)
+
+            umount.assert_not_called()
+            mount.assert_called_once()
+
+    @mock.patch("sonic_sdboot_utils.utils.umount")
+    @mock.patch("sonic_sdboot_utils.utils.mount")
+    @mock.patch("sonic_sdboot_utils.install_main._is_mount")
+    def test_ensure_mountpoints_sonic_happy_path_host_boot_mounted(
+        self, is_mount, mount, umount
+    ):
+        with (
+            tempfile.TemporaryDirectory() as demo,
+            tempfile.TemporaryDirectory() as boot,
+            tempfile.TemporaryDirectory() as host,
+        ):
+            dpath = pathlib.Path(demo)
+            bpath = pathlib.Path(boot)
+            hpath = pathlib.Path(host)
+            is_mount.side_effect = _is_mount_override([bpath, hpath, hpath / "boot"])
+            mount.side_effect = _mount_override(
+                [((bpath, hpath / "boot"), {"options": ["bind"]})]
+            )
+
+            install_main.ensure_mountpoints_sonic(dpath, bpath, hpath)
+
+            umount.assert_called_once_with(hpath / "boot")
+            mount.assert_called_once()
+
+    @mock.patch("sonic_sdboot_utils.utils.umount")
+    @mock.patch("sonic_sdboot_utils.utils.mount")
+    @mock.patch("sonic_sdboot_utils.install_main._is_mount")
+    def test_ensure_mountpoints_sonic_missing_boot_mount(
+        self, is_mount, mount, umount
+    ):
+        with (
+            tempfile.TemporaryDirectory() as demo,
+            tempfile.TemporaryDirectory() as boot,
+            tempfile.TemporaryDirectory() as host,
+        ):
+            dpath = pathlib.Path(demo)
+            bpath = pathlib.Path(boot)
+            hpath = pathlib.Path(host)
+            is_mount.side_effect = _is_mount_override([hpath])
+            mount.side_effect = _mount_override(
+                [((bpath, hpath / "boot"), {"options": ["bind"]})]
+            )
+
+            with self.assertRaisesRegex(
+                install_main.InstallError,
+                re.escape(f"Missing mountpoints: {[bpath]}"),
+            ):
+                install_main.ensure_mountpoints_sonic(dpath, bpath, hpath)
+
+            umount.assert_not_called()
+            mount.assert_not_called()
+
+    @mock.patch("sonic_sdboot_utils.utils.umount")
+    @mock.patch("sonic_sdboot_utils.utils.mount")
+    @mock.patch("sonic_sdboot_utils.install_main._is_mount")
+    def test_ensure_mountpoints_sonic_missing_host_mount(
+        self, is_mount, mount, umount
+    ):
+        with (
+            tempfile.TemporaryDirectory() as demo,
+            tempfile.TemporaryDirectory() as boot,
+            tempfile.TemporaryDirectory() as host,
+        ):
+            dpath = pathlib.Path(demo)
+            bpath = pathlib.Path(boot)
+            hpath = pathlib.Path(host)
+            is_mount.side_effect = _is_mount_override([bpath])
+            mount.side_effect = _mount_override(
+                [((bpath, hpath / "boot"), {"options": ["bind"]})]
+            )
+
+            with self.assertRaisesRegex(
+                install_main.InstallError,
+                re.escape(f"Missing mountpoints: {[hpath]}"),
+            ):
+                install_main.ensure_mountpoints_sonic(dpath, bpath, hpath)
+
+            umount.assert_not_called()
+            mount.assert_not_called()
+
+    @mock.patch("sonic_sdboot_utils.utils.umount")
+    @mock.patch("sonic_sdboot_utils.utils.mount")
+    @mock.patch("sonic_sdboot_utils.install_main._is_mount")
+    def test_ensure_mountpoints_sonic_missing_all_mounts(
+        self, is_mount, mount, umount
+    ):
+        with (
+            tempfile.TemporaryDirectory() as demo,
+            tempfile.TemporaryDirectory() as boot,
+            tempfile.TemporaryDirectory() as host,
+        ):
+            dpath = pathlib.Path(demo)
+            bpath = pathlib.Path(boot)
+            hpath = pathlib.Path(host)
+            is_mount.side_effect = _is_mount_override([])
+            mount.side_effect = _mount_override(
+                [((bpath, hpath / "boot"), {"options": ["bind"]})]
+            )
+
+            with self.assertRaisesRegex(
+                install_main.InstallError,
+                re.escape(f"Missing mountpoints: {sorted([hpath, bpath])}"),
+            ):
+                install_main.ensure_mountpoints_sonic(dpath, bpath, hpath)
+
+            umount.assert_not_called()
+            mount.assert_not_called()
 
     def test_get_new_id_empty_dir(self):
         with tempfile.TemporaryDirectory() as entries:
@@ -243,6 +377,7 @@ class MainTest(unittest.TestCase):
 
             install_main.bootloader_menu_config(
                 linux=linux.relative_to(bootpath),
+                version="DummyVersion",
                 initrd=initrd.relative_to(bootpath),
                 root_arg=f"UUID={uuid}",
                 fs_squashfs="image-A/fs.squashfs",
@@ -274,6 +409,7 @@ class MainTest(unittest.TestCase):
                     ],
                     "sort-key": "0x000000000000002a",
                     "title": "sonic_x",
+                    "version": "DummyVersion",
                 },
             )
 
@@ -304,6 +440,7 @@ class MainTest(unittest.TestCase):
 
             install_main.bootloader_menu_config(
                 linux=linux.relative_to(bootpath),
+                version="DummyVersion",
                 initrd=initrd.relative_to(bootpath),
                 root_arg=f"UUID={uuid}",
                 fs_squashfs="image-A/fs.squashfs",
@@ -340,6 +477,7 @@ class MainTest(unittest.TestCase):
                     ],
                     "sort-key": "0x000000000000002a",
                     "title": "sonic_x",
+                    "version": "DummyVersion",
                 },
             )
 
@@ -367,6 +505,7 @@ class MainTest(unittest.TestCase):
                 install_main.bootloader_menu_config(
                     linux=linux.relative_to(bootpath),
                     initrd=initrd.relative_to(bootpath),
+                    version="DummyVersion",
                     root_arg=f"UUID={uuid}",
                     fs_squashfs="image-A/fs.squashfs",
                     boot_path=bootpath,
@@ -397,6 +536,7 @@ class MainTest(unittest.TestCase):
                 install_main.bootloader_menu_config(
                     linux=linux.relative_to(bootpath),
                     initrd=initrd.relative_to(bootpath),
+                    version="DummyVersion",
                     root_arg=f"UUID={uuid}",
                     fs_squashfs="image-A/fs.squashfs",
                     boot_path=bootpath,
