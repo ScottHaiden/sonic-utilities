@@ -46,6 +46,7 @@ class BootAssessmentTest(unittest.TestCase):
             linux=pathlib.Path("dev/null"),
             initrd=pathlib.Path("dev/null"),
             options=["rw"],
+            image_dir=pathlib.Path("image-A"),
         )
 
     def test_find_sonics_filters_and_orders_no_boot_loader_entries_dir(self):

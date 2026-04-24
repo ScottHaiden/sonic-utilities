@@ -39,6 +39,7 @@ class SdbootConfigTest(unittest.TestCase):
             linux=pathlib.Path("dev/null"),
             initrd=pathlib.Path("dev/null"),
             options=["rw"],
+            image_dir=pathlib.Path("image-A"),
         )
 
     def test_sdboot_config_roundtrip(self):
@@ -51,6 +52,7 @@ class SdbootConfigTest(unittest.TestCase):
             linux=pathlib.Path("sonic/a/vmlinuz-6.18.14"),
             initrd=pathlib.Path("sonic/a/initrd-6.18.14"),
             options=["rw", "nosplash"],
+            image_dir=pathlib.Path("image-A"),
         )
 
         with tempfile.NamedTemporaryFile() as tf:
@@ -64,6 +66,7 @@ class SdbootConfigTest(unittest.TestCase):
         self.assertEqual(reread.linux, cfg.linux)
         self.assertEqual(reread.initrd, cfg.initrd)
         self.assertEqual(reread.options, cfg.options)
+        self.assertEqual(reread.image_dir, cfg.image_dir)
 
     def test_sdboot_config_dict_roundtrip(self):
         key = (1 << 64) - 1
@@ -74,6 +77,7 @@ class SdbootConfigTest(unittest.TestCase):
             linux=pathlib.Path("sonic/a/vmlinuz-6.18.14"),
             initrd=pathlib.Path("sonic/a/initrd-6.18.14"),
             options=["rw", "nosplash"],
+            image_dir="image-A",
         )
 
         reread = sdboot_config.SdbootConfig.from_dict(cfg.to_dict())
@@ -84,6 +88,7 @@ class SdbootConfigTest(unittest.TestCase):
         self.assertEqual(reread.key_str(), cfg.key_str())
         self.assertEqual(reread.initrd, cfg.initrd)
         self.assertEqual(reread.options, cfg.options)
+        self.assertEqual(reread.image_dir, cfg.image_dir)
 
     def test_sdboot_config_good(self):
         """Test that a known-good config parses properly."""
@@ -109,6 +114,7 @@ class SdbootConfigTest(unittest.TestCase):
                     "splash",
                     "i915.enable_psr=0",
                 ],
+                "image-dir": pathlib.Path("image-A"),
             },
         )
 
@@ -137,6 +143,7 @@ class SdbootConfigTest(unittest.TestCase):
                     "splash",
                     "i915.enable_psr=0",
                 ],
+                "image-dir": pathlib.Path("image-A"),
             },
         )
 
@@ -148,6 +155,7 @@ class SdbootConfigTest(unittest.TestCase):
             linux=pathlib.Path("dev/null"),
             initrd=pathlib.Path("dev/null"),
             options=[],
+            image_dir="image-A",
         )
 
         self.assertEqual(conf.sort_key, 0)
@@ -219,6 +227,7 @@ class SdbootConfigTest(unittest.TestCase):
                     "sort-key": "0xffffffffffffffff",
                     "title": "sonic_a",
                     "version": "SONiC-OS-a",
+                    "image-dir": pathlib.Path("image-A"),
                 },
                 "sonic_b+1-0.conf": {
                     "initrd": pathlib.Path(
@@ -235,6 +244,7 @@ class SdbootConfigTest(unittest.TestCase):
                     "sort-key": "0xfffffffffffffffe",
                     "title": "sonic_b",
                     "version": "SONiC-OS-b",
+                    "image-dir": pathlib.Path("image-B"),
                 },
             },
         )

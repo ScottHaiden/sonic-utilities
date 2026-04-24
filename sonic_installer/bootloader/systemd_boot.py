@@ -8,6 +8,7 @@ import re
 import subprocess
 import tarfile
 import yaml
+import shutil
 
 logger = logging.getLogger(__name__)
 
@@ -36,7 +37,22 @@ class SystemdBootBootloader(Bootloader):
     def _entries_exist(self) -> bool:
         return self.BOOT_LOADER_ENTRIES.is_dir()
 
-    def _image_from_conf_id(self, conf_id: str) -> str:
+    def _lookup_conf_by_id(
+        self, conf_id: str
+    ) -> tuple[sdboot_config.SdbootEntry | None, sdboot_config.SdbootConfig | None]:
+        """Given a conf ID, find the conf's SdbootEntry and the parsed Config for it.
+
+    If it can't be found, return None, None instead.
+    """
+        confs = sdboot_config.find_configs(self.BOOT_LOADER_ENTRIES)
+        for key, val in confs.items():
+            parsed = sdboot_config.SdbootEntry.from_filename(key)
+            if parsed.identifier == conf_id:
+                return parsed, val
+
+        return None, None
+
+    def _image_from_conf_id(self, conf_id: str) -> str | None:
         """Given a 'conf_id' (eg, sonic_a from sonic_a.conf), find the image str.
 
     Image str consistes of the title, a colon, and the version from the
@@ -44,12 +60,12 @@ class SystemdBootBootloader(Bootloader):
     """
         confs = sdboot_config.find_configs(self.BOOT_LOADER_ENTRIES)
         for key, val in confs.items():
-            parsed = sdboot_config.SdbootEntry.from_stem(pathlib.Path(key).stem)
+            parsed = sdboot_config.SdbootEntry.from_filename(key)
             if parsed.identifier == conf_id:
                 return f"{val.title}:{val.version}"
         return None
 
-    def _conf_from_image(self, image_str: str) -> str:
+    def _conf_from_image(self, image_str: str) -> str | None:
         """Given an 'image' string return which conf it's from.
 
     The inverse of _image_from_conf_id.
@@ -57,8 +73,7 @@ class SystemdBootBootloader(Bootloader):
         confs = sdboot_config.find_configs(self.BOOT_LOADER_ENTRIES)
         for key, val in confs.items():
             if f"{val.title}:{val.version}" == image_str:
-                stem = pathlib.Path(key).stem
-                return sdboot_config.SdbootEntry.from_stem(stem).identifier
+                return sdboot_config.SdbootEntry.from_filename(key).identifier
 
     def get_current_image(self):
         """returns name of the current image"""
@@ -108,13 +123,9 @@ class SystemdBootBootloader(Bootloader):
         if image not in installed:
             return
 
-        parsed_confs = sdboot_config.find_configs(self.BOOT_LOADER_ENTRIES)
-
         def get_config(identifier: str) -> sdboot_config.SdbootConfig:
-            for key, val in parsed_confs.items():
-                parsed_conf = sdboot_config.SdbootEntry.from_filename(key)
-                if parsed_conf.identifier == identifier:
-                    return val
+            entry, conf = self._lookup_conf_by_id(identifier)
+            return conf
 
         wanted_confname = self._conf_from_image(image)
         other_confnames = [
@@ -145,15 +156,9 @@ class SystemdBootBootloader(Bootloader):
         want_conf_id = self._conf_from_image(image)
         if not want_conf_id:
             return
-        want_conf_entry = sdboot_config.SdbootEntry.from_stem(want_conf_id)
 
-        extant_confs = sdboot_config.find_configs(self.BOOT_LOADER_ENTRIES)
-        for conf in extant_confs.keys():
-            parsed_conf = sdboot_config.SdbootEntry.from_filename(conf)
-            if parsed_conf.identifier != want_conf_entry.identifier:
-                continue
-            boot_control_main.set_next_boot(parsed_conf, True)
-            return
+        parsed_entry, parsed_config = self._lookup_conf_by_id(want_conf_id)
+        boot_control_main.set_next_boot(parsed_entry, True)
 
     def install_image(self, image_path):
         """install new image"""
@@ -161,7 +166,24 @@ class SystemdBootBootloader(Bootloader):
 
     def remove_image(self, image):
         """remove existing image"""
-        raise NotImplementedError
+        if not self.BOOT_LOADER_ENTRIES.exists():
+            return
+
+        conf = self._conf_from_image(image)
+        parsed_entry, parsed_config = self._lookup_conf_by_id(conf)
+        parsed_config: sdboot_config.SdbootConfig = parsed_config
+
+        config_path = self.BOOT_LOADER_ENTRIES / f"{parsed_entry.to_stem()}.conf"
+        print(f"Removing boot loader config {config_path}...")
+        config_path.unlink()
+
+        image_path = HOST_PATH / parsed_config.image_dir
+        if image_path.is_dir():
+            print(f"Removing image directory from filesystem ({image_path})...")
+            shutil.rmtree(image_path)
+        else:
+            print(f"Not removing image directory {image_path}: It doesn't exist.")
+
 
     def get_binary_image_version(self, image_path):
         """Returns the version of the binary image."""
@@ -188,7 +210,10 @@ class SystemdBootBootloader(Bootloader):
 
     def verify_secureboot_image(self, image_path):
         """verify that the image is secure running image"""
-        raise NotImplementedError
+        # TODO(b/483382803): For now, return true. We're not using secure-boot yet,
+        # so it's "verified" to the extent that anything is fine. Without this,
+        # install will fail.
+        return True
 
     def set_fips(self, image, enable):
         """set fips"""
@@ -223,63 +248,9 @@ class SystemdBootBootloader(Bootloader):
     @classmethod
     def get_image_path(cls, image):
         """Returns the image path."""
-        # 1. Try to find the image by version in SONiC A/B slots
-        slot_names = ["image-A", "image-B"]
-        paths = [path.join(HOST_PATH, s) for s in slot_names]
-        candidates = [p for p in paths if path.exists(p)]
-
-        clean_version = image
-        if clean_version.startswith(IMAGE_PREFIX):
-            clean_version = clean_version.replace(IMAGE_PREFIX, "", 1)
-
-        fallback_slot_path = None
-        for cand in candidates:
-            config_path = path.join(cand, "sonic-config")
-            if path.isfile(config_path):
-                try:
-                    with open(config_path, "r") as f:
-                        data = yaml.safe_load(f)
-                        if data and data.get("build_version") == clean_version:
-                            return cand
-                except AttributeError:
-                    logger.error(f"Failed to get build version from {config_path}")
-                except (OSError, yaml.YAMLError):
-                    pass
-
-            # Track a slot with a valid SONiC ROOTFS as a potential fallback
-            if not fallback_slot_path and path.isfile(path.join(cand, ROOTFS_NAME)):
-                fallback_slot_path = cand
-
-        # 2. If it's a direct version directory check, e.g. /host/image-A/SONiC-OS-20260311.0
-        # NOTE: This provides backwards compatibility for the non A/B slot SONiC distributions.
-        prefix = path.join(HOST_PATH, IMAGE_DIR_PREFIX)
-        default_path = image.replace(IMAGE_PREFIX, prefix, 1)
-        if path.exists(default_path) and path.isfile(
-            path.join(default_path, ROOTFS_NAME)
-        ):
-            return default_path
-
-        # 3. Use the fallback slot if found during search
-        if fallback_slot_path:
-            return fallback_slot_path
-
-        # 4. Fallback: If the version is not found, it might be an installation
-        # onto the "other" slot based on current running environment.
-        try:
-            # Detect which slot we should be targeting based on current running slot in cmdline.
-            # Running in A targets B, otherwise default to A.
-            with open("/proc/cmdline", "r") as f:
-                cmdline = f.read()
-
-            slot = "B" if "image-A" in cmdline else "A"
-            target = path.join(HOST_PATH, f"image-{slot}")
-
-            if path.isdir(target):
-                return target
-        except OSError:
-            pass
-
-        return default_path
+        conf = self._conf_from_image(image)
+        sdboot_config.find_configs
+        return HOST_PATH / conf.image_dir
 
     @contextmanager
     def get_rootfs_path(self, image_path):

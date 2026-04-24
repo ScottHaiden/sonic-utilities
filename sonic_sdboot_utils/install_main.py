@@ -167,7 +167,10 @@ def bootloader_menu_config(
     root_arg: str,
     fs_squashfs: pathlib.Path,
     extra_kernel_args: list[str],
+    conf_id: str,
+    sort_key: int,
     boot_path: pathlib.Path = _BOOT,
+    image_name: str,
 ):
     """Create a booloader entry for the newly installed SONIC.
 
@@ -181,6 +184,8 @@ def bootloader_menu_config(
       relative to the root device's root filesystem.
     extra_kernel_args: Additional kernel args to apply in the config.
     boot_path: Path to /boot directory.
+    image_name: Name of the image (eg, image-A/image-B. This is the directory on
+      the sonic root partition where the install is located.
   """
     loader_entries = boot_path / "loader/entries"
 
@@ -189,7 +194,6 @@ def bootloader_menu_config(
             raise FileNotFoundError(
                 f"Could not find {name} artifact {item} within {boot_path}."
             )
-    new_id, sort_key = _get_new_id(loader_entries)
 
     var_log_size = int(os.getenv("VAR_LOG_SIZE", "4096"))
 
@@ -209,17 +213,18 @@ def bootloader_menu_config(
     ]
 
     conf = sdboot_config.SdbootConfig(
-        title=new_id,
+        title=conf_id,
         version=version,
         sort_key=sort_key,
         linux=linux,
         initrd=initrd,
         options=options,
+        image_dir=pathlib.Path(image_name),
     )
 
     # write the config to a temp file, and then mv it into place, so that the new
     # config will come in to being fully formed, from the perspective of sdboot.
-    new_stem = sdboot_config.SdbootEntry(identifier=new_id, bootcount=(1, 0))
+    new_stem = sdboot_config.SdbootEntry(identifier=conf_id, bootcount=(1, 0))
     new_temp = loader_entries / f"{new_stem.to_stem()}.temp"
     new_conf = loader_entries / f"{new_stem.to_stem()}.conf"
 
@@ -314,10 +319,19 @@ def main(args: argparse.Namespace | None = None) -> None:
     host_boot = args.host_dir / "boot"
     host_boot_sonic = host_boot / "SONIC"
     host_boot_sonic.mkdir(parents=True, exist_ok=True)
+
+    new_id, sort_key = _get_new_id(host_boot / "loader/entries")
+
+    artifacts_dir: pathlib.Path = host_boot_sonic / new_id
+    if artifacts_dir.exists():
+        shutil.rmtree(artifacts_dir)
+    artifacts_dir.mkdir()
+
     linux, initrd = _install_boot_artifacts(
-        host_boot_sonic,
+        artifacts_dir,
         args.host_dir / args.image_name / "boot",
     )
+
     bootloader_menu_config(
         linux=linux.relative_to(host_boot),
         version=args.image_version,
@@ -325,7 +339,10 @@ def main(args: argparse.Namespace | None = None) -> None:
         root_arg=f"UUID={demo_uuid}",
         fs_squashfs=args.loop_squash_file,
         boot_path=host_boot,
+        conf_id=new_id,
+        sort_key=sort_key,
         extra_kernel_args=args.extra_kernel_args.split(),
+        image_name=args.image_name,
     )
 
 

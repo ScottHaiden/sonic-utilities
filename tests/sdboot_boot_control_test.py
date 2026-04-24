@@ -33,6 +33,7 @@ class BootAssessmentTest(unittest.TestCase):
             linux=pathlib.Path("dev/null"),
             initrd=pathlib.Path("dev/null"),
             options=["rw"],
+            image_dir=pathlib.Path("dummy"),
         )
 
     @mock.patch("sonic_sdboot_utils.sdboot_config.get_cur_boot")

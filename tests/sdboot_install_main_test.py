@@ -43,6 +43,7 @@ class MainTest(unittest.TestCase):
             linux=pathlib.Path("dev/null"),
             initrd=pathlib.Path("dev/null"),
             options=["rw"],
+            image_dir=pathlib.Path("DummyImageName"),
         )
 
     @mock.patch("sonic_sdboot_utils.utils.detect_install_environment")
@@ -351,11 +352,9 @@ class MainTest(unittest.TestCase):
             )
 
     @mock.patch("os.getenv")
-    @mock.patch("sonic_sdboot_utils.install_main._get_new_id")
-    def test_bootloader_menu_config_happy_path(self, new_id, getenv):
+    def test_bootloader_menu_config_happy_path(self, getenv):
         env = {}
         # Override new id finder to return an otherwise impossible ID.
-        new_id.return_value = ("sonic_x", 42)
         getenv.side_effect = env.get
 
         uuid = "011e416c-2289-4e4e-ac7e-a9ad5766edb9"
@@ -382,7 +381,10 @@ class MainTest(unittest.TestCase):
                 root_arg=f"UUID={uuid}",
                 fs_squashfs="image-A/fs.squashfs",
                 boot_path=bootpath,
+                conf_id="sonic_x",
+                sort_key=42,
                 extra_kernel_args=[],
+                image_name="DummyImageName",
             )
 
             conf = sdboot_config.SdbootConfig.from_file(
@@ -410,15 +412,14 @@ class MainTest(unittest.TestCase):
                     "sort-key": "0x000000000000002a",
                     "title": "sonic_x",
                     "version": "DummyVersion",
+                    "image-dir": pathlib.Path("DummyImageName"),
                 },
             )
 
     @mock.patch("os.getenv")
-    @mock.patch("sonic_sdboot_utils.install_main._get_new_id")
-    def test_bootloader_menu_config_happy_path_with_envs(self, new_id, getenv):
+    def test_bootloader_menu_config_happy_path_with_envs(self, getenv):
         env = {"VAR_LOG_SIZE": "1024"}
         # Override new id finder to return an otherwise impossible ID.
-        new_id.return_value = ("sonic_x", 42)
         getenv.side_effect = env.get
 
         uuid = "011e416c-2289-4e4e-ac7e-a9ad5766edb9"
@@ -445,7 +446,10 @@ class MainTest(unittest.TestCase):
                 root_arg=f"UUID={uuid}",
                 fs_squashfs="image-A/fs.squashfs",
                 boot_path=bootpath,
+                conf_id="sonic_x",
+                sort_key=42,
                 extra_kernel_args=["here", "is", "some", "more", "stuff"],
+                image_name="DummyImageName",
             )
 
             conf = sdboot_config.SdbootConfig.from_file(
@@ -478,6 +482,7 @@ class MainTest(unittest.TestCase):
                     "sort-key": "0x000000000000002a",
                     "title": "sonic_x",
                     "version": "DummyVersion",
+                    "image-dir": pathlib.Path("DummyImageName"),
                 },
             )
 
@@ -509,7 +514,10 @@ class MainTest(unittest.TestCase):
                     root_arg=f"UUID={uuid}",
                     fs_squashfs="image-A/fs.squashfs",
                     boot_path=bootpath,
+                    conf_id="sonic_x",
+                    sort_key=42,
                     extra_kernel_args=[],
+                    image_name="DummyImage",
                 )
 
     def test_bootloader_menu_config_missing_initrd(self):
@@ -540,7 +548,10 @@ class MainTest(unittest.TestCase):
                     root_arg=f"UUID={uuid}",
                     fs_squashfs="image-A/fs.squashfs",
                     boot_path=bootpath,
+                    conf_id="sonic_x",
+                    sort_key=42,
                     extra_kernel_args=[],
+                    image_name="DummyImageName",
                 )
 
 

@@ -137,6 +137,7 @@ class SdbootConfig:
         linux: pathlib.Path,
         initrd: pathlib.Path,
         options: list[str],
+        image_dir: pathlib.Path,
     ):
         def check_rel(path: pathlib.Path) -> pathlib.Path:
             if path.is_absolute():
@@ -149,6 +150,7 @@ class SdbootConfig:
         self.linux = check_rel(linux)
         self.initrd = check_rel(initrd)
         self.options = options
+        self.image_dir = image_dir
 
     @classmethod
     def from_file(cls, path: pathlib.Path) -> t.Self:
@@ -172,6 +174,7 @@ class SdbootConfig:
             linux=get("linux", pathlib.Path).relative_to("/"),
             initrd=get("initrd", pathlib.Path).relative_to("/"),
             options=get("options").split(),
+            image_dir=get("#sonic:image-dir#", pathlib.Path),
         )
 
     @classmethod
@@ -184,6 +187,7 @@ class SdbootConfig:
             linux=mapping["linux"],
             initrd=mapping["initrd"],
             options=mapping["options"],
+            image_dir=mapping["image-dir"],
         )
 
     def to_dict(self) -> t.Dict[str, t.Any]:
@@ -195,6 +199,7 @@ class SdbootConfig:
             "linux": self.linux,
             "initrd": self.initrd,
             "options": self.options,
+            "image-dir": self.image_dir,
         }
 
     def key_str(self):
@@ -204,12 +209,13 @@ class SdbootConfig:
     def write_file(self, path: pathlib.Path) -> t.Self:
         options = " ".join(self.options)
         with open(path, "wt") as f:
-            f.write(f"title    {self.title}\n")
-            f.write(f"version  {self.version}\n")
-            f.write(f"sort-key {self.key_str()}\n")
-            f.write(f"linux    /{self.linux}\n")
-            f.write(f"initrd   /{self.initrd}\n")
-            f.write(f"options  {options}\n")
+            f.write(f"title             {self.title}\n")
+            f.write(f"version           {self.version}\n")
+            f.write(f"sort-key          {self.key_str()}\n")
+            f.write(f"linux             /{self.linux}\n")
+            f.write(f"initrd            /{self.initrd}\n")
+            f.write(f"options           {options}\n")
+            f.write(f"#sonic:image-dir# {self.image_dir}\n")
 
     def __eq__(self, other) -> bool:
         def inner():
@@ -218,6 +224,7 @@ class SdbootConfig:
             yield self.linux == other.linux
             yield self.initrd == other.initrd
             yield self.options == other.options
+            yield self.image_dir == other.image_dir
 
         return all(inner())
 
