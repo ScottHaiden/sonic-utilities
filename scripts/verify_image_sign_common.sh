@@ -25,7 +25,7 @@ verify_image_sign_common() {
     #    pkcs7 signature (-nointern). Since the DB key is trusted, it doesn't need to be a root CA so we turn off root
     #    CA verification with the -noverify flag.
     for variant in "-CAfile" "-nointern -noverify -certfile"; do
-        LOG=$(openssl cms -verify $no_check_time -noout ${variant} $EFI_CERTS_DIR/cert.pem -binary -in ${CMS_SIG_FILE} -content ${DATA_FILE} -inform pem 2>&1 > /dev/null )
+        LOG=$(openssl cms -verify $no_check_time -purpose any -noout ${variant} $EFI_CERTS_DIR/cert.pem -binary -in ${CMS_SIG_FILE} -content ${DATA_FILE} -inform pem 2>&1 > /dev/null )
         VALIDATION_RES=$?
         if [ $VALIDATION_RES -eq 0 ]; then
             RESULT="CMS Verified OK"
