@@ -55,14 +55,14 @@ class SystemdBootBootloader(Bootloader):
     def _image_from_conf_id(self, conf_id: str) -> str | None:
         """Given a 'conf_id' (eg, sonic_a from sonic_a.conf), find the image str.
 
-    Image str consistes of the title, a colon, and the version from the
-    associated config.
+    Image str consists of the IMAGE_PREFIX and the version from the associated
+    config.
     """
         confs = sdboot_config.find_configs(self.BOOT_LOADER_ENTRIES)
         for key, val in confs.items():
             parsed = sdboot_config.SdbootEntry.from_filename(key)
             if parsed.identifier == conf_id:
-                return f"{val.title}:{val.version}"
+                return f"{IMAGE_PREFIX}{val.version}"
         return None
 
     def _conf_from_image(self, image_str: str) -> str | None:
@@ -70,16 +70,28 @@ class SystemdBootBootloader(Bootloader):
 
     The inverse of _image_from_conf_id.
     """
+        wanted = image_str
+        if wanted.startswith(IMAGE_PREFIX):
+            wanted = wanted.replace(IMAGE_PREFIX, "", 1)
+
         confs = sdboot_config.find_configs(self.BOOT_LOADER_ENTRIES)
         for key, val in confs.items():
-            if val.version == image_str:
+            if val.version == wanted:
                 return sdboot_config.SdbootEntry.from_filename(key).identifier
+        return None
 
     def get_current_image(self):
-        """returns name of the current image"""
+        """Returns name of the current image"""
+        # If BOOT_LOADER_ENTRIES dir doesn't exist, then we must be in SONIE (or the
+        # system is messed up). In either case, there's no meaningful 'current'
+        # image.
+        if not self.BOOT_LOADER_ENTRIES.is_dir():
+            return None
+
         cur_boot = sdboot_config.get_cur_boot()
         if cur_boot is None:
             return None
+
         return self._image_from_conf_id(cur_boot.identifier)
 
     def get_next_image(self):
@@ -247,14 +259,20 @@ class SystemdBootBootloader(Bootloader):
 
     def get_image_path(self, image_version):
         """Returns the image path."""
+        host_path = pathlib.Path(HOST_PATH)
         key = image_version
         if key.startswith(IMAGE_PREFIX):
             key = key.replace(IMAGE_PREFIX, "", 1)
 
+        # If BOOT_LOADER_ENTRIES does not exist yet, then we are probably in SONIE.
+        # Fall back to image-A.
+        if not self.BOOT_LOADER_ENTRIES.is_dir():
+            return host_path / "image-A"
+
         confs = sdboot_config.find_configs(self.BOOT_LOADER_ENTRIES)
         for entry, conf in confs.items():
             if conf.version == key:
-                return HOST_PATH / conf.image_dir
+                return host_path / conf.image_dir
 
     @contextmanager
     def get_rootfs_path(self, image_path):
