@@ -76,7 +76,7 @@ def find_default_sonic(
     return None
 
 
-def _parse_args() -> argparse.Namespace:
+def _parse_args(cmdline: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser()
 
     def add_bool(name: str, default: bool):
@@ -85,7 +85,7 @@ def _parse_args() -> argparse.Namespace:
             f"--no-{name}", action="store_false", dest=name.replace("-", "_")
         )
 
-    add_bool("dry-run", True)
+    add_bool("dry-run", False)
     add_bool("include-bootcount-in-oneshot", True)
 
     parser.add_argument(
@@ -113,7 +113,8 @@ def _parse_args() -> argparse.Namespace:
 
     parser.add_argument("additional_arg", nargs="?")
 
-    return parser.parse_args()
+    args = [cmdline] if cmdline is not None else []
+    return parser.parse_args(*args)
 
 
 def find_matching_conf_or_die(

@@ -451,6 +451,12 @@ sync
 /sbin/fstrim -av
 sleep 3
 
+# If sonic-boot-control is installed, then attempt to use it to skip a round
+# trip through SONIE.
+if [[ -x /usr/local/bin/sonic-boot-control ]]; then
+    /usr/local/bin/sonic-boot-control prepare-reboot
+fi
+
 # Both may program firmware for the coming reboot; switch-host pre-shutdown
 # ends in power removal, so neither runs there.
 if [[ "${SWITCH_HOST_PRE_SHUTDOWN}" == "yes" ]]; then

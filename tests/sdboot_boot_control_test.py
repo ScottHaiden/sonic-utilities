@@ -355,6 +355,55 @@ class BootAssessmentTest(unittest.TestCase):
                 sdboot_config.SdbootEntry("sonic_b", (1, 0)), True, True
             )
 
+    def test_parse_args_default(self):
+        for task in ["prepare-reboot", "reset-bootcount", "set-next-boot"]:
+            self.assertEqual(
+                boot_control_main._parse_args([task]),
+                argparse.Namespace(
+                    dry_run=False,
+                    include_bootcount_in_oneshot=True,
+                    boot_loader_entries_dir=pathlib.Path("/boot/loader/entries"),
+                    efivars_path=pathlib.Path("/sys/firmware/efi/efivars"),
+                    next_boot_flagfile_path=pathlib.Path(
+                        "/run/sonic-boot-control/next-boot"
+                    ),
+                    action=task,
+                    additional_arg=None,
+                ),
+            )
+
+    def test_parse_args_dry_run(self):
+        self.assertEqual(
+            boot_control_main._parse_args(["set-next-boot", "--dry-run"]),
+            argparse.Namespace(
+                dry_run=True,
+                include_bootcount_in_oneshot=True,
+                boot_loader_entries_dir=pathlib.Path("/boot/loader/entries"),
+                efivars_path=pathlib.Path("/sys/firmware/efi/efivars"),
+                next_boot_flagfile_path=pathlib.Path(
+                    "/run/sonic-boot-control/next-boot"
+                ),
+                action="set-next-boot",
+                additional_arg=None,
+            ),
+        )
+
+    def test_parse_args_no_dry_run(self):
+        self.assertEqual(
+            boot_control_main._parse_args(["set-next-boot", "--no-dry-run"]),
+            argparse.Namespace(
+                dry_run=False,
+                include_bootcount_in_oneshot=True,
+                boot_loader_entries_dir=pathlib.Path("/boot/loader/entries"),
+                efivars_path=pathlib.Path("/sys/firmware/efi/efivars"),
+                next_boot_flagfile_path=pathlib.Path(
+                    "/run/sonic-boot-control/next-boot"
+                ),
+                action="set-next-boot",
+                additional_arg=None,
+            ),
+        )
+
 
 if __name__ == "__main__":
     unittest.main()
