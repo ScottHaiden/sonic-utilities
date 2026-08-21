@@ -273,54 +273,6 @@ def mount_sysfs_chroot(root):
     run_command_or_raise(["chroot", root, "mount", "sysfs", "/sys", "-t", "sysfs"])
 
 
-def update_sonic_environment(bootloader, binary_image_version):
-    """Prepare sonic environment variable using incoming image template file. If incoming image template does not exist
-       use current image template file.
-    """
-
-    SONIC_ENV_TEMPLATE_FILE = os.path.join("usr", "share", "sonic", "templates", "sonic-environment.j2")
-    SONIC_VERSION_YML_FILE = os.path.join("etc", "sonic", "sonic_version.yml")
-
-    sonic_version = re.sub(IMAGE_PREFIX, '', binary_image_version, 1)
-    new_image_dir = bootloader.get_image_path(binary_image_version)
-    new_image_mount = os.path.join('/', "tmp", "image-{0}-fs".format(sonic_version))
-    env_dir = os.path.join(new_image_dir, "sonic-config")
-    env_file = os.path.join(env_dir, "sonic-environment")
-
-    with bootloader.get_rootfs_path(new_image_dir) as new_image_squashfs_path:
-        if not os.path.exists(new_image_squashfs_path):
-            echo_and_log("Skipping SONiC environment variables update: {} does not exist".format(new_image_squashfs_path), LOG_NOTICE)
-            return
-        try:
-            mount_squash_fs(new_image_squashfs_path, new_image_mount)
-
-            next_sonic_env_template_file = os.path.join(new_image_mount, SONIC_ENV_TEMPLATE_FILE)
-            next_sonic_version_yml_file = os.path.join(new_image_mount, SONIC_VERSION_YML_FILE)
-
-            cfggen_cmd = ["sonic-cfggen", "-H"]
-            if os.path.exists("/var/run/redis/sonic-db/database_config.json"):
-                cfggen_cmd.append("-d")
-            cfggen_cmd.extend([
-                "-y",
-                next_sonic_version_yml_file,
-                "-t",
-                next_sonic_env_template_file,
-            ])
-            sonic_env = run_command_or_raise(cfggen_cmd)
-            os.mkdir(env_dir, 0o755)
-            with open(env_file, "w+") as ef:
-                print(sonic_env, file=ef)
-            os.chmod(env_file, 0o644)
-        except SonicRuntimeException as ex:
-            echo_and_log("Warning: SONiC environment variables are not supported for this image: {0}".format(str(ex)), LOG_ERR, fg="red")
-            if os.path.exists(env_file):
-                os.remove(env_file)
-                os.rmdir(env_dir)
-        finally:
-            if os.path.ismount(new_image_mount):
-                umount(new_image_mount, raise_exception=True)
-
-
 def get_docker_opts():
     """ Get options dockerd is started with """
     with open("/var/run/docker.pid") as pid_file:
@@ -684,8 +636,6 @@ def install(url, force, skip_platform_check=False, skip_migration=False, skip_pa
             echo_and_log("Skipping configuration migration as requested in the command option.")
         else:
             run_command(['config-setup', 'backup'])
-
-        update_sonic_environment(bootloader, binary_image_version)
 
         if not bootloader.supports_package_migration(binary_image_version) and not skip_package_migration:
             echo_and_log("Warning: SONiC package migration is not supported for this bootloader/image", fg="yellow")

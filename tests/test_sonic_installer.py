@@ -103,11 +103,6 @@ def test_install(
     expected_call_list = [
         call(["mkdir", "-p", mounted_image_folder]),
         call(["mount", "-t", "squashfs", mounted_image_folder, mounted_image_folder]),
-        call(["sonic-cfggen", "-H", "-d", "-y", f"{mounted_image_folder}/etc/sonic/sonic_version.yml", "-t", f"{mounted_image_folder}/usr/share/sonic/templates/sonic-environment.j2"]),
-        call(["umount", "-r", "-f", mounted_image_folder], raise_exception=True),
-        call(["rm", "-rf", mounted_image_folder], raise_exception=True),
-        call(["mkdir", "-p", mounted_image_folder]),
-        call(["mount", "-t", "squashfs", mounted_image_folder, mounted_image_folder]),
         call(["mkdir", "-p", f"/tmp/image-{new_image_version}-upper-b4a1d8e0-1e78-4046-8481-1e4967af919c"]),
         call(["mkdir", "-p", f"/tmp/image-{new_image_version}-work-b4a1d8e0-1e78-4046-8481-1e4967af919c"]),
         call(["mkdir", "-p", mounted_image_folder]),
@@ -195,9 +190,6 @@ def test_install_no_redis_db(run_command, run_command_or_raise, get_bootloader, 
     result = runner.invoke(sonic_installer.commands["install"], [sonic_image_filename, "-y"])
 
     assert result.exit_code == 0
-    # Check that cfggen doesn't contain -d
-    expected_cfggen_call = call(["sonic-cfggen", "-H", "-y", f"{mounted_image_folder}/etc/sonic/sonic_version.yml", "-t", f"{mounted_image_folder}/usr/share/sonic/templates/sonic-environment.j2"])
-    assert expected_cfggen_call in run_command_or_raise.call_args_list
 
 @patch("sonic_installer.main.get_bootloader")
 def test_set_fips(get_bootloader):
