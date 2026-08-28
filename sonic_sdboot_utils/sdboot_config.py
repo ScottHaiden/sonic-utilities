@@ -230,14 +230,21 @@ class SdbootConfig:
 
 
 def find_configs(path: pathlib.Path) -> dict[str, SdbootConfig]:
-    """Returns a dict of all SONIC configs in the directory.
+    """Returns a dict of all SONIC configs to be found at path.
+
+  If path does not exist, this function assumes that there simply are no
+  /boot/loader/entries, as is possible if running in SONIE after a factory reset
+  or before first install.
 
   Returns:
     Dict with keys corresponding to the conf file name (including boot count and
     '.conf'), and values containing the parsed sdboot config.
   """
+    if not path.exists():
+        return {}
+
     if not path.is_dir():
-        raise FileNotFoundError(f"{path} is not a directory.")
+        raise RuntimeError(f"{path} exists but is not a directory.")
 
     ret = {}
 

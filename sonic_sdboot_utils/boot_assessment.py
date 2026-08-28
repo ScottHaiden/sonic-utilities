@@ -29,8 +29,6 @@ class DHCPLength(enum.Enum):
 def _find_sonics(
     boot_loader_entries_dir: pathlib.Path,
 ) -> list[tuple[str, sdboot_config.SdbootConfig]]:
-    if not boot_loader_entries_dir.is_dir():
-        return []
     all_configs = sdboot_config.find_configs(boot_loader_entries_dir)
 
     def yield_entries():

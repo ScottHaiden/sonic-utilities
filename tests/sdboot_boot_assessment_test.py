@@ -49,7 +49,7 @@ class BootAssessmentTest(unittest.TestCase):
             image_dir=pathlib.Path("image-A"),
         )
 
-    def test_find_sonics_filters_and_orders_no_boot_loader_entries_dir(self):
+    def test_find_sonics_nonexistent_dir(self):
         self.maxDiff = None
         with self.tempdir() as epath:
             confs = boot_assessment._find_sonics(epath / "dir/that/doesn't/exist")
@@ -107,6 +107,26 @@ class BootAssessmentTest(unittest.TestCase):
     def test_main_empty_boot(self, reboot, attempt_dhcp, set_os):
         with self.make_namespace() as (boot, ns):
             boot_assessment.main(ns)
+        reboot.assert_called_once_with(dry_run=False)
+        set_os.assert_not_called()
+        attempt_dhcp.assert_called_with(
+            boot_assessment.DHCPLength.LONG,
+            dry_run=False,
+        )
+
+    @mock.patch("sonic_sdboot_utils.sdboot_config.set_oneshot")
+    @mock.patch("sonic_sdboot_utils.boot_assessment.attempt_dhcp")
+    @mock.patch("sonic_sdboot_utils.boot_assessment.reboot")
+    def test_main_no_entries_dir(self, reboot, attempt_dhcp, set_os):
+        with self.tempdir() as tdpath:
+            boot_assessment.main(
+                argparse.Namespace(
+                    boot_mountpoint=tdpath,
+                    dry_run=False,
+                    include_bootcount_in_oneshot=True,
+                    reboot=True,
+                )
+            )
         reboot.assert_called_once_with(dry_run=False)
         set_os.assert_not_called()
         attempt_dhcp.assert_called_with(

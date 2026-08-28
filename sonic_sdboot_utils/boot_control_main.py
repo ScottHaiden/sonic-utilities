@@ -59,10 +59,12 @@ def find_default_sonic(
 ) -> sdboot_config.SdbootEntry | None:
     """Find the sonic entry with the lowest sort key."""
     all_entries = sdboot_config.find_configs(loader_entries_dir)
+
     parsed = {
         sdboot_config.SdbootEntry.from_filename(key): val
         for key, val in all_entries.items()
     }
+
     matching = [
         (key, val)
         for key, val in parsed.items()
@@ -122,6 +124,7 @@ def find_matching_conf_or_die(
     entries_dir: pathlib.Path,
 ) -> sdboot_config.SdbootEntry:
     extant_confs = sdboot_config.find_configs(entries_dir)
+
     parsed = map(sdboot_config.SdbootEntry.from_filename, extant_confs)
     matching = filter(lambda c: c.identifier == conf.identifier, parsed)
     found = sorted(matching, key=sdboot_config.SdbootEntry.to_stem)

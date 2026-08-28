@@ -108,6 +108,29 @@ class BootAssessmentTest(unittest.TestCase):
 
     @mock.patch("sonic_sdboot_utils.sdboot_config.get_cur_boot")
     @mock.patch("sonic_sdboot_utils.sdboot_config.reset_bootcount")
+    def test_main_reset_bootcount_nonexistent_entries_dir(
+        self,
+        rb: mock.MagicMock,
+        gcb: mock.MagicMock,
+    ):
+        gcb.side_effect = [sdboot_config.SdbootEntry("sonic_a", None)]
+        with self.tempdir() as td:
+            with self.assertRaisesRegex(
+                SystemExit, re.escape("Found no matching confs for sonic_a.conf")
+            ):
+                boot_control_main.main(
+                    argparse.Namespace(
+                        include_bootcount_in_oneshot=True,
+                        efivars_path=_DEV_NULL,
+                        action="reset-bootcount",
+                        boot_loader_entries_dir=td / "nonexistent_dir",
+                        dry_run=False,
+                    )
+                )
+            rb.assert_not_called()
+
+    @mock.patch("sonic_sdboot_utils.sdboot_config.get_cur_boot")
+    @mock.patch("sonic_sdboot_utils.sdboot_config.reset_bootcount")
     def test_main_reset_bootcount_two_matching_configs(
         self,
         rb: mock.MagicMock,
@@ -191,6 +214,33 @@ class BootAssessmentTest(unittest.TestCase):
                     )
                 )
             snb.assert_not_called()
+
+    @mock.patch("sonic_sdboot_utils.boot_control_main.set_next_boot")
+    def test_main_set_next_boot_nonexistent_entries_dir(self, snb):
+        with self.tempdir() as td:
+            with self.assertRaisesRegex(
+                SystemExit, re.compile("Found no matching confs for sonic_a.conf")
+            ):
+                boot_control_main.main(
+                    argparse.Namespace(
+                        action="set-next-boot",
+                        additional_arg="sonic_a",
+                        boot_loader_entries_dir=td / "nonexistent_dir",
+                        include_bootcount_in_oneshot=True,
+                        next_boot_flagfile_path=_DEV_NULL,
+                    )
+                )
+            snb.assert_not_called()
+
+    def test_find_matching_conf_or_die_nonexistent_dir(self):
+        with self.tempdir() as td:
+            with self.assertRaisesRegex(
+                SystemExit, re.escape("Found no matching confs for sonic_a.conf")
+            ):
+                boot_control_main.find_matching_conf_or_die(
+                    sdboot_config.SdbootEntry("sonic_a", None),
+                    td / "nonexistent_dir",
+                )
 
     @mock.patch("sonic_sdboot_utils.boot_control_main.set_next_boot")
     def test_main_set_next_boot_missing_conf(self, snb):
@@ -311,6 +361,12 @@ class BootAssessmentTest(unittest.TestCase):
             self.assertEqual(
                 boot_control_main.find_default_sonic(td),
                 sdboot_config.SdbootEntry("sonic_a", (1, 0)),
+            )
+
+    def test_find_default_sonic_nonexistent_dir(self):
+        with self.tempdir() as td:
+            self.assertIsNone(
+                boot_control_main.find_default_sonic(td / "nonexistent_dir")
             )
 
     @mock.patch("sonic_sdboot_utils.boot_control_main.get_next_boot")

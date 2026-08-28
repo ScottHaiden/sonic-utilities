@@ -295,6 +295,22 @@ class SdbootConfigTest(unittest.TestCase):
             any_order=True,
         )
 
+    def test_find_configs_nonexistent_dir(self):
+        """Test that a nonexistent directory returns empty dict."""
+        self.assertEqual(
+            sdboot_config.find_configs(_TESTDATA_DIR / "nonexistent_dir"),
+            {}
+        )
+
+    def test_find_configs_nonexistent_dir(self):
+        """Test that an extant non directory raises RuntimeError."""
+        with self.tempdir() as td:
+            with open(td / "file", "w") as _:
+                pass
+
+            with self.assertRaises(RuntimeError):
+                sdboot_config.find_configs(td / "file")
+
     def test_reset_bootcount_simple(self):
         with self.tempdir() as epath:
             conf_path = epath / "sonic_a+0-1.conf"

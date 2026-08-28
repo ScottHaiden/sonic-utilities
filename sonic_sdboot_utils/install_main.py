@@ -320,6 +320,9 @@ def main(args: argparse.Namespace | None = None) -> None:
     host_boot_sonic = host_boot / "SONIC"
     host_boot_sonic.mkdir(parents=True, exist_ok=True)
 
+    boot_loader_entries = host_boot / "loader/entries"
+    boot_loader_entries.mkdir(parents=True, exist_ok=True)
+
     new_id, sort_key = _get_new_id(host_boot / "loader/entries")
 
     artifacts_dir: pathlib.Path = host_boot_sonic / new_id

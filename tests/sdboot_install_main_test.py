@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 
+import argparse
 import collections
 import pathlib
 import re
@@ -308,6 +309,13 @@ class MainTest(unittest.TestCase):
                 ("sonic_a", _UINT64_MAX),
             )
 
+    def test_get_new_id_nonexistent_dir(self):
+        with tempfile.TemporaryDirectory() as entries:
+            self.assertEqual(
+                install_main._get_new_id(pathlib.Path(entries) / "nonexistent"),
+                ("sonic_a", _UINT64_MAX)
+            )
+
     def test_get_new_id_one_conf_returns_other(self):
         with tempfile.TemporaryDirectory() as entries:
             epath = pathlib.Path(entries)
@@ -553,6 +561,323 @@ class MainTest(unittest.TestCase):
                     extra_kernel_args=[],
                     image_name="DummyImageName",
                 )
+
+    @mock.patch("sonic_sdboot_utils.utils.unmount_tree")
+    @mock.patch("sonic_sdboot_utils.utils.detect_install_environment")
+    @mock.patch("sonic_sdboot_utils.install_main._is_mount")
+    def test_ensure_mountpoints_sonie_unmount_tree_fails(
+        self, is_mount, udie, uumt
+    ):
+        is_mount.side_effect = _is_mount_override([pathlib.Path("/boot")])
+        udie.return_value = utils.InstallEnvironment.SONIE
+        uumt.side_effect = utils.UnmountError("unmount failure")
+
+        with self.assertRaisesRegex(install_main.InstallError, "unmount failure"):
+            install_main.ensure_mountpoints_sonie(
+                pathlib.Path("/demo"), pathlib.Path("/boot"), pathlib.Path("/host")
+            )
+
+    @mock.patch("sonic_sdboot_utils.utils.mount")
+    @mock.patch("sonic_sdboot_utils.utils.run_cmd")
+    @mock.patch("sonic_sdboot_utils.utils.unmount_tree")
+    @mock.patch("sonic_sdboot_utils.utils.detect_install_environment")
+    @mock.patch("sonic_sdboot_utils.install_main._is_mount")
+    def test_ensure_mountpoints_sonie_make_rprivate_warning(
+        self, is_mount, udie, uumt, run_cmd, mount
+    ):
+        uumt.return_value = None
+        udie.return_value = utils.InstallEnvironment.SONIE
+
+        with (
+            tempfile.TemporaryDirectory() as demo,
+            tempfile.TemporaryDirectory() as boot,
+            tempfile.TemporaryDirectory() as host,
+        ):
+            dpath = pathlib.Path(demo)
+            bpath = pathlib.Path(boot)
+            hpath = pathlib.Path(host)
+            is_mount.side_effect = _is_mount_override([bpath])
+
+            def mock_run_cmd(args):
+                if tuple(args) == ("mount", "--make-rprivate", "/"):
+                    return 1
+                if tuple(args) == ("mount", "--move", dpath, hpath):
+                    return 0
+                return 1
+
+            run_cmd.side_effect = mock_run_cmd
+            mount.return_value = None
+
+            install_main.ensure_mountpoints_sonie(dpath, bpath, hpath)
+            mount.assert_has_calls(
+                [mock.call(bpath, hpath / "boot", options=["bind"])]
+            )
+
+    @mock.patch("sonic_sdboot_utils.utils.mount")
+    @mock.patch("sonic_sdboot_utils.utils.run_cmd")
+    @mock.patch("sonic_sdboot_utils.utils.unmount_tree")
+    @mock.patch("sonic_sdboot_utils.utils.detect_install_environment")
+    @mock.patch("sonic_sdboot_utils.install_main._is_mount")
+    def test_ensure_mountpoints_sonie_bind_mount_error(
+        self, is_mount, udie, uumt, run_cmd, mount
+    ):
+        uumt.return_value = None
+        udie.return_value = utils.InstallEnvironment.SONIE
+
+        with (
+            tempfile.TemporaryDirectory() as demo,
+            tempfile.TemporaryDirectory() as boot,
+            tempfile.TemporaryDirectory() as host,
+        ):
+            dpath = pathlib.Path(demo)
+            bpath = pathlib.Path(boot)
+            hpath = pathlib.Path(host)
+            is_mount.side_effect = _is_mount_override([bpath])
+
+            def mock_run_cmd(args):
+                valids = {
+                    ("mount", "--move", dpath, hpath),
+                    ("mount", "--make-rprivate", "/"),
+                }
+                return 0 if tuple(args) in valids else 1
+
+            run_cmd.side_effect = mock_run_cmd
+            mount.side_effect = utils.MountError("bind mount failed")
+
+            with self.assertRaisesRegex(install_main.InstallError, "bind mount failed"):
+                install_main.ensure_mountpoints_sonie(dpath, bpath, hpath)
+
+    def test_install_boot_artifacts_dest_not_dir(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            tpath = pathlib.Path(temp_dir)
+            dest_file = tpath / "not_a_dir"
+            dest_file.write_text("file")
+            src_dir = tpath / "src"
+            src_dir.mkdir()
+
+            with self.assertRaisesRegex(install_main.InstallError, "not a directory"):
+                install_main._install_boot_artifacts(dest_file, src_dir)
+
+    def test_install_boot_artifacts_success(self):
+        with (
+            tempfile.TemporaryDirectory() as dest_dir,
+            tempfile.TemporaryDirectory() as src_dir,
+        ):
+            dest = pathlib.Path(dest_dir)
+            src = pathlib.Path(src_dir)
+
+            linux_file = src / "vmlinuz-6.1.0"
+            initrd_file = src / "initrd.img-6.1.0"
+            linux_file.write_text("kernel_image")
+            initrd_file.write_text("initrd_image")
+
+            linux_dst, initrd_dst = install_main._install_boot_artifacts(dest, src)
+
+            self.assertEqual(linux_dst, dest / "vmlinuz-6.1.0")
+            self.assertEqual(initrd_dst, dest / "initrd.img-6.1.0")
+            self.assertEqual((dest / "vmlinuz-6.1.0").read_text(), "kernel_image")
+            self.assertEqual((dest / "initrd.img-6.1.0").read_text(), "initrd_image")
+
+    def test_install_boot_artifacts_missing_linux(self):
+        with (
+            tempfile.TemporaryDirectory() as dest_dir,
+            tempfile.TemporaryDirectory() as src_dir,
+        ):
+            dest = pathlib.Path(dest_dir)
+            src = pathlib.Path(src_dir)
+            (src / "initrd.img-6.1.0").write_text("initrd_image")
+
+            with self.assertRaisesRegex(
+                ValueError,
+                re.escape("Expected one file to match vmlinuz-* but got []."),
+            ):
+                install_main._install_boot_artifacts(dest, src)
+
+    def test_install_boot_artifacts_multiple_linux(self):
+        with (
+            tempfile.TemporaryDirectory() as dest_dir,
+            tempfile.TemporaryDirectory() as src_dir,
+        ):
+            dest = pathlib.Path(dest_dir)
+            src = pathlib.Path(src_dir)
+            (src / "vmlinuz-1").write_text("k1")
+            (src / "vmlinuz-2").write_text("k2")
+            (src / "initrd.img").write_text("initrd")
+
+            with self.assertRaisesRegex(
+                ValueError, r"Expected one file to match vmlinuz-\*"
+            ):
+                install_main._install_boot_artifacts(dest, src)
+
+    def test_install_boot_artifacts_missing_initrd(self):
+        with (
+            tempfile.TemporaryDirectory() as dest_dir,
+            tempfile.TemporaryDirectory() as src_dir,
+        ):
+            dest = pathlib.Path(dest_dir)
+            src = pathlib.Path(src_dir)
+            (src / "vmlinuz-6.1.0").write_text("kernel_image")
+
+            with self.assertRaisesRegex(
+                ValueError,
+                re.escape("Expected one file to match initrd.* but got []."),
+            ):
+                install_main._install_boot_artifacts(dest, src)
+
+    def test_install_boot_artifacts_multiple_initrd(self):
+        with (
+            tempfile.TemporaryDirectory() as dest_dir,
+            tempfile.TemporaryDirectory() as src_dir,
+        ):
+            dest = pathlib.Path(dest_dir)
+            src = pathlib.Path(src_dir)
+            (src / "vmlinuz-6.1.0").write_text("kernel_image")
+            (src / "initrd.img-1").write_text("initrd1")
+            (src / "initrd.img-2").write_text("initrd2")
+
+            with self.assertRaisesRegex(
+                ValueError, r"Expected one file to match initrd\.\*"
+            ):
+                install_main._install_boot_artifacts(dest, src)
+
+    @mock.patch("sonic_sdboot_utils.utils.detect_install_environment")
+    def test_main_unsupported_environment(self, mock_detect_env):
+        mock_detect_env.return_value = utils.InstallEnvironment.ONIE
+        dummy_args = argparse.Namespace(
+            demo_dev=pathlib.Path("/dev/sda3"),
+        )
+        with self.assertRaisesRegex(SystemExit, "Unsupported install environment"):
+            install_main.main(dummy_args)
+
+    @mock.patch("sonic_sdboot_utils.install_main.bootloader_menu_config")
+    @mock.patch("sonic_sdboot_utils.install_main._install_boot_artifacts")
+    @mock.patch("sonic_sdboot_utils.install_main._get_new_id")
+    @mock.patch("sonic_sdboot_utils.install_main.ensure_mountpoints_sonic")
+    @mock.patch("sonic_sdboot_utils.utils.get_dev_uuid")
+    @mock.patch("sonic_sdboot_utils.utils.detect_install_environment")
+    def test_main_sonic_environment(
+        self,
+        mock_detect_env,
+        mock_get_dev_uuid,
+        mock_ensure_sonic,
+        mock_get_new_id,
+        mock_install_artifacts,
+        mock_menu_config,
+    ):
+        mock_detect_env.return_value = utils.InstallEnvironment.SONIC
+        mock_get_dev_uuid.return_value = "dummy-uuid-123"
+        mock_get_new_id.return_value = ("sonic_a", 100)
+
+        with tempfile.TemporaryDirectory() as temp_dir:
+            tpath = pathlib.Path(temp_dir)
+            host_dir = tpath / "host"
+            boot_dir = tpath / "boot"
+            demo_dir = tpath / "demo"
+
+            host_boot = host_dir / "boot"
+            artifacts_dir = host_boot / "SONIC" / "sonic_a"
+
+            mock_install_artifacts.return_value = (
+                artifacts_dir / "vmlinuz-1.0",
+                artifacts_dir / "initrd-1.0",
+            )
+
+            args = argparse.Namespace(
+                boot_dir=boot_dir,
+                host_dir=host_dir,
+                demo_dir=demo_dir,
+                image_name="image-sonic",
+                image_version="202311.0",
+                loop_squash_file=pathlib.Path("image-sonic/fs.squashfs"),
+                demo_dev=pathlib.Path("/dev/sda3"),
+                extra_kernel_args="quiet splash",
+            )
+
+            install_main.main(args)
+
+            mock_ensure_sonic.assert_called_once_with(demo_dir, boot_dir, host_dir)
+            mock_get_new_id.assert_called_once_with(host_boot / "loader/entries")
+            mock_install_artifacts.assert_called_once_with(
+                artifacts_dir, host_dir / "image-sonic" / "boot"
+            )
+            mock_menu_config.assert_called_once_with(
+                linux=pathlib.Path("SONIC/sonic_a/vmlinuz-1.0"),
+                version="202311.0",
+                initrd=pathlib.Path("SONIC/sonic_a/initrd-1.0"),
+                root_arg="UUID=dummy-uuid-123",
+                fs_squashfs=pathlib.Path("image-sonic/fs.squashfs"),
+                boot_path=host_boot,
+                conf_id="sonic_a",
+                sort_key=100,
+                extra_kernel_args=["quiet", "splash"],
+                image_name="image-sonic",
+            )
+            self.assertTrue(artifacts_dir.is_dir())
+
+    @mock.patch("sonic_sdboot_utils.install_main.bootloader_menu_config")
+    @mock.patch("sonic_sdboot_utils.install_main._install_boot_artifacts")
+    @mock.patch("sonic_sdboot_utils.install_main._get_new_id")
+    @mock.patch("sonic_sdboot_utils.install_main.ensure_mountpoints_sonie")
+    @mock.patch("sonic_sdboot_utils.utils.get_dev_uuid")
+    @mock.patch("sonic_sdboot_utils.utils.detect_install_environment")
+    def test_main_sonie_environment_artifacts_dir_already_exists(
+        self,
+        mock_detect_env,
+        mock_get_dev_uuid,
+        mock_ensure_sonie,
+        mock_get_new_id,
+        mock_install_artifacts,
+        mock_menu_config,
+    ):
+        mock_detect_env.return_value = utils.InstallEnvironment.SONIE
+        mock_get_dev_uuid.return_value = "dummy-uuid-456"
+        mock_get_new_id.return_value = ("sonic_b", 200)
+
+        with tempfile.TemporaryDirectory() as temp_dir:
+            tpath = pathlib.Path(temp_dir)
+            host_dir = tpath / "host"
+            boot_dir = tpath / "boot"
+            demo_dir = tpath / "demo"
+
+            host_boot = host_dir / "boot"
+            artifacts_dir = host_boot / "SONIC" / "sonic_b"
+            artifacts_dir.mkdir(parents=True)
+            stale_file = artifacts_dir / "stale.txt"
+            stale_file.write_text("old")
+
+            mock_install_artifacts.return_value = (
+                artifacts_dir / "vmlinuz-2.0",
+                artifacts_dir / "initrd-2.0",
+            )
+
+            args = argparse.Namespace(
+                boot_dir=boot_dir,
+                host_dir=host_dir,
+                demo_dir=demo_dir,
+                image_name="image-sonie",
+                image_version="202311.1",
+                loop_squash_file=pathlib.Path("image-sonie/fs.squashfs"),
+                demo_dev=pathlib.Path("/dev/sda4"),
+                extra_kernel_args="",
+            )
+
+            install_main.main(args)
+
+            mock_ensure_sonie.assert_called_once_with(demo_dir, boot_dir, host_dir)
+            self.assertFalse(stale_file.exists())
+            self.assertTrue(artifacts_dir.is_dir())
+            mock_menu_config.assert_called_once_with(
+                linux=pathlib.Path("SONIC/sonic_b/vmlinuz-2.0"),
+                version="202311.1",
+                initrd=pathlib.Path("SONIC/sonic_b/initrd-2.0"),
+                root_arg="UUID=dummy-uuid-456",
+                fs_squashfs=pathlib.Path("image-sonie/fs.squashfs"),
+                boot_path=host_boot,
+                conf_id="sonic_b",
+                sort_key=200,
+                extra_kernel_args=[],
+                image_name="image-sonie",
+            )
 
 
 if __name__ == "__main__":
