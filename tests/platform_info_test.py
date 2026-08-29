@@ -56,6 +56,72 @@ built_by: kbuilder@kokoro-gcp-ubuntu-prod-63927990
 libswsscommon: 1.0.0
 sonic_utilities: 1.2.0
 sonic_os_version: 11
+env_type: sonic
+''',
+}
+
+sonic_files_without_env_type = {
+'/etc/os-release': '''\
+PRETTY_NAME="Debian GNU/Linux 11 (bullseye)"
+NAME="Debian GNU/Linux"
+VERSION_ID="11"
+VERSION="11 (bullseye)"
+VERSION_CODENAME=bullseye
+ID=debian
+HOME_URL="https://www.debian.org/"
+SUPPORT_URL="https://www.debian.org/support"
+BUG_REPORT_URL="https://bugs.debian.org/"
+''',
+
+    '/etc/sonic/sonic_version.yml': '''\
+---
+build_version: 'HEAD.gpins_sonic-buildimage_gcp_ubuntu_continuous_cisco_1384-48941a91'
+debian_version: '11.11'
+kernel_version: '5.10.0-30-2-amd64'
+asic_type: cisco-8000
+asic_subtype: 'cisco-8000'
+commit_id: '48941a91'
+branch: 'HEAD'
+release: '202305'
+build_date: Tue Apr 29 15:23:50 UTC 2025
+build_number: gpins/sonic-buildimage/gcp_ubuntu/continuous_cisco/1384
+built_by: kbuilder@kokoro-gcp-ubuntu-prod-63927990
+libswsscommon: 1.0.0
+sonic_utilities: 1.2.0
+sonic_os_version: 11
+''',
+}
+
+sonie_files = {
+'/etc/os-release': '''\
+PRETTY_NAME="Debian GNU/Linux 11 (bullseye)"
+NAME="Debian GNU/Linux"
+VERSION_ID="11"
+VERSION="11 (bullseye)"
+VERSION_CODENAME=bullseye
+ID=debian
+HOME_URL="https://www.debian.org/"
+SUPPORT_URL="https://www.debian.org/support"
+BUG_REPORT_URL="https://bugs.debian.org/"
+''',
+
+    '/etc/sonic/sonic_version.yml': '''\
+---
+build_version: 'HEAD.gpins_sonic-buildimage_gcp_ubuntu_continuous_cisco_1384-48941a91'
+debian_version: '11.11'
+kernel_version: '5.10.0-30-2-amd64'
+asic_type: cisco-8000
+asic_subtype: 'cisco-8000'
+commit_id: '48941a91'
+branch: 'HEAD'
+release: '202305'
+build_date: Tue Apr 29 15:23:50 UTC 2025
+build_number: gpins/sonic-buildimage/gcp_ubuntu/continuous_cisco/1384
+built_by: kbuilder@kokoro-gcp-ubuntu-prod-63927990
+libswsscommon: 1.0.0
+sonic_utilities: 1.2.0
+sonic_os_version: 11
+env_type: 'sonie'
 ''',
 }
 
@@ -129,7 +195,63 @@ class TestPlatformInfo(unittest.TestCase):
         self.assertFalse(pltfm_info['is_switch_linux'])
         self.assertTrue(pltfm_info['is_debian'])
         self.assertEqual(pltfm_info['asic_type'], 'cisco-8000')
+        self.assertEqual(pltfm_info['env_type'], 'sonic')
         self.assertEqual(platform_info.get_platform_asic(), 'cisco-8000')
+        self.assertEqual(platform_info.get_sonic_env_type(), 'sonic')
+        self.assertTrue(platform_info.is_debian())
+        self.assertFalse(platform_info.is_switch_linux())
+
+
+    @mock.patch('platform_info.os.path.isfile')
+    @mock.patch('builtins.open', new_callable=mock.mock_open)
+    def test_get_platform_with_sonic_without_env_type(self, mock_file_open, mock_isfile):
+        mock_file_open.side_effect = partial(mock_open_with_files, files=sonic_files_without_env_type)
+        mock_isfile.side_effect = partial(mock_is_file_with_files, files=sonic_files_without_env_type)
+        pltfm_info = platform_info.get_platform_info()
+        self.assertEqual(pltfm_info['os'], 'Debian GNU/Linux')
+        self.assertFalse(pltfm_info['is_switch_linux'])
+        self.assertTrue(pltfm_info['is_debian'])
+        self.assertEqual(pltfm_info['asic_type'], 'cisco-8000')
+        self.assertIsNone(pltfm_info['env_type'])
+        self.assertEqual(platform_info.get_platform_asic(), 'cisco-8000')
+        self.assertIsNone(platform_info.get_sonic_env_type())
+        self.assertTrue(platform_info.is_debian())
+        self.assertFalse(platform_info.is_switch_linux())
+
+
+    @mock.patch('platform_info.os.path.isfile')
+    @mock.patch('builtins.open', new_callable=mock.mock_open)
+    def test_get_platform_with_sonie(self, mock_file_open, mock_isfile):
+        mock_file_open.side_effect = partial(mock_open_with_files, files=sonie_files)
+        mock_isfile.side_effect = partial(mock_is_file_with_files, files=sonie_files)
+        pltfm_info = platform_info.get_platform_info()
+        self.assertEqual(pltfm_info['os'], 'Debian GNU/Linux')
+        self.assertFalse(pltfm_info['is_switch_linux'])
+        self.assertTrue(pltfm_info['is_debian'])
+        self.assertEqual(pltfm_info['asic_type'], 'cisco-8000')
+        self.assertEqual(pltfm_info['env_type'], 'sonie')
+        self.assertEqual(platform_info.get_platform_asic(), 'cisco-8000')
+        self.assertEqual(platform_info.get_sonic_env_type(), 'sonie')
+        self.assertTrue(platform_info.is_debian())
+        self.assertFalse(platform_info.is_switch_linux())
+
+
+    @mock.patch('platform_info.os.path.isfile')
+    @mock.patch('builtins.open', new_callable=mock.mock_open)
+    def test_get_platform_with_debian_without_sonic_version(self, mock_file_open, mock_isfile):
+        debian_only_files = {
+            '/etc/os-release': sonic_files['/etc/os-release'],
+        }
+        mock_file_open.side_effect = partial(mock_open_with_files, files=debian_only_files)
+        mock_isfile.side_effect = partial(mock_is_file_with_files, files=debian_only_files)
+        pltfm_info = platform_info.get_platform_info()
+        self.assertEqual(pltfm_info['os'], 'Debian GNU/Linux')
+        self.assertFalse(pltfm_info['is_switch_linux'])
+        self.assertTrue(pltfm_info['is_debian'])
+        self.assertIsNone(pltfm_info['asic_type'])
+        self.assertIsNone(pltfm_info['env_type'])
+        self.assertIsNone(platform_info.get_platform_asic())
+        self.assertIsNone(platform_info.get_sonic_env_type())
         self.assertTrue(platform_info.is_debian())
         self.assertFalse(platform_info.is_switch_linux())
 
@@ -145,7 +267,9 @@ class TestPlatformInfo(unittest.TestCase):
         self.assertTrue(pltfm_info['is_switch_linux'])
         self.assertFalse(pltfm_info['is_debian'])
         self.assertEqual(pltfm_info['asic_type'], 'broadcom')
+        self.assertIsNone(pltfm_info['env_type'])
         self.assertEqual(platform_info.get_platform_asic(), 'broadcom')
+        self.assertIsNone(platform_info.get_sonic_env_type())
         self.assertFalse(platform_info.is_debian())
         self.assertTrue(platform_info.is_switch_linux())
 
@@ -162,7 +286,9 @@ class TestPlatformInfo(unittest.TestCase):
         self.assertFalse(pltfm_info['is_switch_linux'])
         self.assertFalse(pltfm_info['is_debian'])
         self.assertIsNone(pltfm_info['asic_type'])
+        self.assertIsNone(pltfm_info['env_type'])
         self.assertIsNone(platform_info.get_platform_asic())
+        self.assertIsNone(platform_info.get_sonic_env_type())
         self.assertFalse(platform_info.is_debian())
         self.assertFalse(platform_info.is_switch_linux())
 
@@ -181,6 +307,7 @@ class TestPlatformInfo(unittest.TestCase):
         mock_isfile.assert_called()
         self.assertEqual(platform_info._platform['os'], 'Debian GNU/Linux')
         self.assertEqual(platform_info._platform['asic_type'], 'cisco-8000')
+        self.assertEqual(platform_info._platform['env_type'], 'sonic')
         self.assertGreater(mock_isfile.call_count, 0)
         self.assertGreater(mock_file_open.call_count, 0)
 
@@ -188,6 +315,7 @@ class TestPlatformInfo(unittest.TestCase):
         mock_file_open.reset_mock()
         mock_isfile.reset_mock()
         platform_info.get_platform_info()
+        self.assertEqual(platform_info.get_sonic_env_type(), 'sonic')
         mock_file_open.assert_not_called()
         mock_isfile.assert_not_called()
 

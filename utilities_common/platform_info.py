@@ -40,6 +40,7 @@ def _read_platform_info():
         'asic_type': None,
         'is_switch_linux': False,
         'is_debian': False,
+        'env_type': None,
     }
 
     if os.path.isfile(switch_linux_version_path):
@@ -55,6 +56,7 @@ def _read_platform_info():
         if os.path.isfile(debian_sonic_version_path):
             sonic_version_data = _read_yaml_file(debian_sonic_version_path)
             platform['asic_type'] = sonic_version_data.get('asic_type')
+            platform['env_type'] = sonic_version_data.get('env_type')
         else:
             logger.debug('SONiC version file not found')
     else:
@@ -84,6 +86,10 @@ def is_switch_linux():
 def get_platform_asic():
     'Returns the switch ASIC type as a string'
     return get_platform_info().get('asic_type')
+
+def get_sonic_env_type():
+    'Returns the env_type on SONIC based platforms (SONIC, SONIE, etc), or None'
+    return get_platform_info().get('env_type')
 
 if __name__ == "__main__":
     print(get_platform_info())
