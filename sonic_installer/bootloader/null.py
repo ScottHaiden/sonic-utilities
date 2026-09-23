@@ -43,11 +43,11 @@ class NullBootloader(Bootloader):
         """Returns a list of installed images."""
         return []
 
-    def set_default_image(self, image):
+    def set_default_image(self, image: str) -> bool:
         """Sets the default image to boot from."""
         return True
 
-    def set_next_image(self, image):
+    def set_next_image(self, image: str) -> bool:
         """Sets the next image to boot."""
         return True
 

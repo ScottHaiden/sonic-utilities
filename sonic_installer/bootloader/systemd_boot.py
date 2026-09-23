@@ -126,14 +126,14 @@ class SystemdBootBootloader(Bootloader):
                 ret.append(self._image_from_conf_id(parsed.identifier))
         return ret
 
-    def set_default_image(self, image):
+    def set_default_image(self, image: str) -> bool:
         """set default image to boot from"""
         if not self._entries_exist():
-            return
+            return False
 
         installed = self.get_installed_images()
         if image not in installed:
-            return
+            return False
 
         def get_config(identifier: str) -> sdboot_config.SdbootConfig:
             entry, conf = self._lookup_conf_by_id(identifier)
@@ -159,18 +159,20 @@ class SystemdBootBootloader(Bootloader):
 
         new_conf.write_file(temp)
         temp.rename(live)
+        return True
 
-    def set_next_image(self, image):
+    def set_next_image(self, image: str) -> bool:
         """set next image to boot from"""
         if not self._entries_exist():
-            return
+            return False
 
         want_conf_id = self._conf_from_image(image)
         if not want_conf_id:
-            return
+            return False
 
         parsed_entry, parsed_config = self._lookup_conf_by_id(want_conf_id)
         boot_control_main.set_next_boot(parsed_entry, True)
+        return True
 
     def install_image(self, image_path):
         """install new image"""

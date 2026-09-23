@@ -155,3 +155,37 @@ def test_conf_from_image(fc_mock):
     assert bootloader._conf_from_image("SONiC-OS-cool-version") == "sonic_a"
     # Test without prefix
     assert bootloader._conf_from_image("cool-version") == "sonic_a"
+
+
+@patch("sonic_sdboot_utils.sdboot_config.find_configs")
+def test_set_default_image(fc_mock):
+    fc_mock.return_value = {
+        "sonic_a": create_sdboot_config("cool-version", "image-A"),
+        "sonic_b": create_sdboot_config("lame-version", "image-B"),
+    }
+    with tempfile.TemporaryDirectory() as td:
+        bootloader = systemd_boot.SystemdBootBootloader()
+        bootloader.BOOT_LOADER_ENTRIES = pathlib.Path(td)
+        assert bootloader.set_default_image("SONiC-OS-cool-version") is True
+        assert bootloader.set_default_image("SONiC-OS-nonexistent") is False
+        bootloader.BOOT_LOADER_ENTRIES = pathlib.Path(td) / "nodir"
+        assert bootloader.set_default_image("SONiC-OS-cool-version") is False
+
+
+@patch("sonic_sdboot_utils.boot_control_main.set_next_boot")
+@patch("sonic_sdboot_utils.sdboot_config.find_configs")
+def test_set_next_image(fc_mock, snb_mock):
+    fc_mock.return_value = {
+        "sonic_a": create_sdboot_config("cool-version", "image-A"),
+        "sonic_b": create_sdboot_config("lame-version", "image-B"),
+    }
+    with tempfile.TemporaryDirectory() as td:
+        bootloader = systemd_boot.SystemdBootBootloader()
+        bootloader.BOOT_LOADER_ENTRIES = pathlib.Path(td)
+        assert bootloader.set_next_image("SONiC-OS-cool-version") is True
+        snb_mock.assert_called_once()
+        assert bootloader.set_next_image("SONiC-OS-nonexistent") is False
+        bootloader.BOOT_LOADER_ENTRIES = pathlib.Path(td) / "nodir"
+        assert bootloader.set_next_image("SONiC-OS-cool-version") is False
+
+

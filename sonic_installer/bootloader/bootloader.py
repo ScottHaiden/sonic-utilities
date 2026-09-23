@@ -33,12 +33,12 @@ class Bootloader(object):
         """returns list of installed images"""
         raise NotImplementedError
 
-    def set_default_image(self, image):
-        """set default image to boot from"""
+    def set_default_image(self, image: str) -> bool:
+        """Sets default image to boot from. Returns True on success, False otherwise."""
         raise NotImplementedError
 
-    def set_next_image(self, image):
-        """set next image to boot from"""
+    def set_next_image(self, image: str) -> bool:
+        """Sets next image to boot from. Returns True on success, False otherwise."""
         raise NotImplementedError
 
     def install_image(self, image_path):

@@ -120,12 +120,12 @@ class AbootBootloader(Bootloader):
             return swi.split(':', 1)[-1]
         return match.group(1).replace(IMAGE_DIR_PREFIX, IMAGE_PREFIX, 1)
 
-    def set_default_image(self, image):
+    def set_default_image(self, image: str) -> bool:
         image_path = self._swi_image_path(image)
         self._boot_config_set(SWI=image_path, SWI_DEFAULT=image_path)
         return True
 
-    def set_next_image(self, image):
+    def set_next_image(self, image: str) -> bool:
         image_path = self._swi_image_path(image)
         self._boot_config_set(SWI=image_path)
         return True

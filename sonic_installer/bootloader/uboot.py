@@ -55,7 +55,7 @@ class UbootBootloader(OnieInstallerBootloader):
             next_image_index = 0
         return images[next_image_index]
 
-    def set_default_image(self, image):
+    def set_default_image(self, image: str) -> bool:
         images = self.get_installed_images()
         if image == images[0]:
             run_command(['/usr/bin/fw_setenv', 'boot_next', "run sonic_image_1"])
@@ -63,7 +63,7 @@ class UbootBootloader(OnieInstallerBootloader):
             run_command(['/usr/bin/fw_setenv', 'boot_next', "run sonic_image_2"])
         return True
 
-    def set_next_image(self, image):
+    def set_next_image(self, image: str) -> bool:
         images = self.get_installed_images()
         if image == images[0]:
             run_command(['/usr/bin/fw_setenv', 'boot_once', "run sonic_image_1"])

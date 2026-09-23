@@ -167,11 +167,11 @@ class SonieGrubBootloader(GrubBootloader):
 
         return images[default_index]
 
-    def set_default_image(self, image):
+    def set_default_image(self, image: str) -> bool:
         """Sets the default image to boot from."""
         return self._set_image_to_boot(image, True)
 
-    def set_next_image(self, image):
+    def set_next_image(self, image: str) -> bool:
         """Sets the next image to boot."""
         return self._set_image_to_boot(image, False)
 

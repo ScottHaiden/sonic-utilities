@@ -53,15 +53,17 @@ class GrubBootloader(OnieInstallerBootloader):
                 next_image_index = 0
         return images[next_image_index]
 
-    def set_default_image(self, image):
+    def set_default_image(self, image: str) -> bool:
         images = self.get_installed_images()
         command = ['grub-set-default', '--boot-directory=' + HOST_PATH, str(images.index(image))]
+        # TODO: Check the result of run_command and return False on failure.
         run_command(command)
         return True
 
-    def set_next_image(self, image):
+    def set_next_image(self, image: str) -> bool:
         images = self.get_installed_images()
         command = ['grub-reboot', '--boot-directory=' + HOST_PATH, str(images.index(image))]
+        # TODO: Check the result of run_command and return False on failure.
         run_command(command)
         return True
 
