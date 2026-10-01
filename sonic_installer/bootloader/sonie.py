@@ -9,7 +9,6 @@ import sys
 from typing import List
 from typing import Optional
 from ..common import (
-    HOST_PATH,
     IMAGE_DIR_PREFIX,
     IMAGE_PREFIX,
     ROOTFS_NAME,

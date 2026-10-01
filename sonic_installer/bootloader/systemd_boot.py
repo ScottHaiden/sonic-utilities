@@ -1,8 +1,11 @@
 """Implementation of SystemdBoot class"""
 
 from contextlib import contextmanager
+from collections.abc import Iterable
+from functools import cached_property
 import logging
 from os import path
+import os
 import pathlib
 import re
 import subprocess
@@ -18,11 +21,18 @@ from sonic_sdboot_utils import boot_control_main
 from .bootloader import Bootloader
 from ..common import (
     HOST_PATH,
+    OTHER_HOST_PATH,
     IMAGE_DIR_PREFIX,
     IMAGE_PREFIX,
     ROOTFS_NAME,
     run_command,
 )
+
+_SONICS = {"sonic_a", "sonic_b"}
+
+
+class NotUnique(Exception):
+    pass
 
 
 class SystemdBootBootloader(Bootloader):
@@ -31,26 +41,65 @@ class SystemdBootBootloader(Bootloader):
     DEFAULT_IMAGE_PATH = "/tmp/sonic-image.bin"
     BOOT_LOADER_ENTRIES = pathlib.Path("/boot/loader/entries")
 
-    def _parse_conf(self, conf: str) -> sdboot_config.SdbootEntry:
-        return sdboot_config.SdbootEntry.from_filename(pathlib.Path(conf).stem)
+    _CAN_INSTALL_TWICE = False
 
-    def _entries_exist(self) -> bool:
-        return self.BOOT_LOADER_ENTRIES.is_dir()
+    def can_install_twice(self) -> bool:
+        bash_var = "CAN_INSTALL_TWICE"
+        if bash_var in os.environ:
+            return os.environ[bash_var].lower() in ("yes", "y", "1", "t", "true")
+        return self._CAN_INSTALL_TWICE
 
-    def _lookup_conf_by_id(
-        self, conf_id: str
-    ) -> tuple[sdboot_config.SdbootEntry | None, sdboot_config.SdbootConfig | None]:
-        """Given a conf ID, find the conf's SdbootEntry and the parsed Config for it.
+    def _entries(
+        self
+    ) -> Iterable[tuple[sdboot_config.SdbootEntry, sdboot_config.SdbootConfig]]:
+        if not self.BOOT_LOADER_ENTRIES.is_dir():
+            return
 
-    If it can't be found, return None, None instead.
-    """
         confs = sdboot_config.find_configs(self.BOOT_LOADER_ENTRIES)
-        for key, val in confs.items():
-            parsed = sdboot_config.SdbootEntry.from_filename(key)
-            if parsed.identifier == conf_id:
-                return parsed, val
+        for fname, conf in confs.items():
+            entry = sdboot_config.SdbootEntry.from_filename(fname)
+            yield entry, conf
 
-        return None, None
+    # TODO do we really need both _entires and _sonic_entries?
+    # (consider using _sonic_entries everywhere)
+    def _sonic_entries(self):
+        return (ec for ec in self._entries() if ec[0].identifier in _SONICS)
+
+    def _make_image_name(self, version, conf_id) -> str:
+        result = f"{IMAGE_PREFIX}{version}"
+        if self.can_install_twice():
+            result = f"{result}@{conf_id}"
+        return result
+
+    @staticmethod
+    def _parse_image_name(image_str: str) -> tuple[str, str]:
+        if image_str.startswith(IMAGE_PREFIX):
+            image_str = image_str[len(IMAGE_PREFIX):]
+        vc = image_str.rsplit('@', 1) + [""]
+        return (vc[0], vc[1])
+
+    def _config_by_image(
+        self, image: str
+    ) -> tuple[sdboot_config.SdbootEntry | None, sdboot_config.SdbootConfig | None]:
+        version, conf_id = self._parse_image_name(image)
+
+        found = []
+        for entry, conf in self._entries():
+            if conf.version == version:
+                if not conf_id:
+                    found.append((entry, conf))
+                elif entry.identifier == conf_id:
+                    return entry, conf
+
+        if not found:
+            return None, None
+
+        if len(found) > 1:
+            example = found[0][0].identifier
+            raise NotUnique(
+                f"Ambiguous image name. Plase, specifiy site (e.g. ...@{example})"
+            )
+        return found[0]
 
     def _image_from_conf_id(self, conf_id: str) -> str | None:
         """Given a 'conf_id' (eg, sonic_a from sonic_a.conf), find the image str.
@@ -58,38 +107,23 @@ class SystemdBootBootloader(Bootloader):
     Image str consists of the IMAGE_PREFIX and the version from the associated
     config.
     """
-        confs = sdboot_config.find_configs(self.BOOT_LOADER_ENTRIES)
-        for key, val in confs.items():
-            parsed = sdboot_config.SdbootEntry.from_filename(key)
-            if parsed.identifier == conf_id:
-                return f"{IMAGE_PREFIX}{val.version}"
+        for entry, conf in self._entries():
+            if entry.identifier == conf_id:
+                return self._make_image_name(conf.version, entry.identifier)
         return None
 
-    def _conf_from_image(self, image_str: str) -> str | None:
-        """Given an 'image' string return which conf it's from.
-
-    The inverse of _image_from_conf_id.
-    """
-        wanted = image_str
-        if wanted.startswith(IMAGE_PREFIX):
-            wanted = wanted.replace(IMAGE_PREFIX, "", 1)
-
-        confs = sdboot_config.find_configs(self.BOOT_LOADER_ENTRIES)
-        for key, val in confs.items():
-            if val.version == wanted:
-                return sdboot_config.SdbootEntry.from_filename(key).identifier
-        return None
-
-    def get_current_image(self):
-        """Returns name of the current image"""
+    def _current_boot(self) -> sdboot_config.SdbootEntry | None:
         # If BOOT_LOADER_ENTRIES dir doesn't exist, then we must be in SONIE (or the
         # system is messed up). In either case, there's no meaningful 'current'
         # image.
         if not self.BOOT_LOADER_ENTRIES.is_dir():
             return None
 
-        cur_boot = sdboot_config.get_cur_boot()
-        if cur_boot is None:
+        return sdboot_config.get_cur_boot()
+
+    def get_current_image(self):
+        """Returns name of the current image"""
+        if not (cur_boot := self._current_boot()):
             return None
 
         return self._image_from_conf_id(cur_boot.identifier)
@@ -114,63 +148,48 @@ class SystemdBootBootloader(Bootloader):
 
         return self.get_current_image()
 
+    def find_image(self, version_prefixed: str, /) -> str:
+        """Find image (str) matching a prefixed version."""
+        for img in self.get_installed_images():
+            if img.startswith(version_prefixed):
+                return img
+        return ""
+
     def get_installed_images(self) -> list[str]:
         """Returns list of installed images."""
-        if not self.BOOT_LOADER_ENTRIES.is_dir():
-            return []
-        sonics = {"sonic_a", "sonic_b"}
-        ret = []
-        for key in sdboot_config.find_configs(self.BOOT_LOADER_ENTRIES):
-            parsed = self._parse_conf(key)
-            if parsed.identifier in sonics:
-                ret.append(self._image_from_conf_id(parsed.identifier))
-        return ret
-
-    def set_default_image(self, image: str) -> bool:
-        """set default image to boot from"""
-        if not self._entries_exist():
-            return False
-
-        installed = self.get_installed_images()
-        if image not in installed:
-            return False
-
-        def get_config(identifier: str) -> sdboot_config.SdbootConfig:
-            entry, conf = self._lookup_conf_by_id(identifier)
-            return conf
-
-        wanted_confname = self._conf_from_image(image)
-        other_confnames = [
-            self._conf_from_image(i) for i in installed if i != image
+        return [
+            self._make_image_name(conf.version, entry.identifier)
+            for entry, conf in self._sonic_entries()
         ]
 
-        new_key = min(
-            (get_config(confname).sort_key - 1 for confname in other_confnames),
-            default=(1 << 64) - 1,
+    def set_default_image(self, image) -> bool:
+        """set default image to boot from"""
+
+        entry, conf = self._config_by_image(image)
+        if not (entry and conf): # not installed
+            return False
+
+        other_keys = (
+            c.sort_key for e, c in self._sonic_entries()
+            if e.identifier != entry.identifier
         )
 
-        new_conf = get_config(wanted_confname)
-        new_conf.sort_key = new_key
+        conf.sort_key = min(other_keys, default=1 << 64) - 1
 
-        new_conf_entry = sdboot_config.SdbootEntry(wanted_confname, (1, 0))
+        new_conf_entry = sdboot_config.SdbootEntry(entry.identifier, (1, 0))
 
         temp = self.BOOT_LOADER_ENTRIES / f"{new_conf_entry.to_stem()}.temp"
         live = self.BOOT_LOADER_ENTRIES / f"{new_conf_entry.to_stem()}.conf"
 
-        new_conf.write_file(temp)
+        conf.write_file(temp)
         temp.rename(live)
         return True
 
     def set_next_image(self, image: str) -> bool:
         """set next image to boot from"""
-        if not self._entries_exist():
+        parsed_entry, _ = self._config_by_image(image)
+        if not parsed_entry:
             return False
-
-        want_conf_id = self._conf_from_image(image)
-        if not want_conf_id:
-            return False
-
-        parsed_entry, parsed_config = self._lookup_conf_by_id(want_conf_id)
         boot_control_main.set_next_boot(parsed_entry, True)
         return True
 
@@ -180,24 +199,20 @@ class SystemdBootBootloader(Bootloader):
 
     def remove_image(self, image):
         """remove existing image"""
-        if not self.BOOT_LOADER_ENTRIES.exists():
+        parsed_entry, parsed_config = self._config_by_image(image)
+        if not (parsed_entry and parsed_config):
             return
-
-        conf = self._conf_from_image(image)
-        parsed_entry, parsed_config = self._lookup_conf_by_id(conf)
-        parsed_config: sdboot_config.SdbootConfig = parsed_config
 
         config_path = self.BOOT_LOADER_ENTRIES / f"{parsed_entry.to_stem()}.conf"
         print(f"Removing boot loader config {config_path}...")
         config_path.unlink()
 
-        image_path = HOST_PATH / parsed_config.image_dir
+        image_path = self._hostpath(parsed_config) / parsed_config.image_dir
         if image_path.is_dir():
             print(f"Removing image directory from filesystem ({image_path})...")
             shutil.rmtree(image_path)
         else:
             print(f"Not removing image directory {image_path}: It doesn't exist.")
-
 
     def get_binary_image_version(self, image_path):
         """Returns the version of the binary image."""
@@ -259,24 +274,104 @@ class SystemdBootBootloader(Bootloader):
         """returns True if the bootloader is in use"""
         return path.isfile("/efi/EFI/systemd/systemd-bootx64.efi")
 
-    def get_image_path(self, image_version):
+    def _hostpath(self, conf: sdboot_config.SdbootConfig) -> pathlib.Path:
+        """Find hostpath for the given config."""
+        # Compare conf root=UUID= with current host UUID:
+        # HOST_PATH if they match, OTHER_HOST_PATH if they don't.
+
+        uuid = self._hostinfo['UUID']
+        if conf.option_getkey("root") == f"UUID={uuid}":
+            return pathlib.Path(HOST_PATH)
+
+        other_host = pathlib.Path(OTHER_HOST_PATH)
+        # It's also possible that a leftover conf points to a wiped or non-existent
+        # partition. Still, we let the caller deal with the bad path.
+
+        if not other_host.is_mount():
+            current_label = (
+                self._hostinfo.get("LABEL") or self._hostinfo.get("PARTLABEL")
+            )
+            other_label = "ROOT_B" if current_label == "ROOT_A" else "ROOT_A"
+            # Best effort to have the other host mounted
+            if mount_L(other_label, other_host, mkdir=True) != 0:
+                print(f"Failed to mount {other_label} at {other_host}.")
+        return other_host
+
+    @cached_property
+    def _hostinfo(self):
+        """A _devinfo on the current /host."""
+        in_sonie = not self.get_current_image()
+        host = pathlib.Path(HOST_PATH)
+        if in_sonie and not host.is_mount():
+            # In SONiE, the /host may not be mounted but if it is,
+            # it should've been mounted by the SONiC installer.
+            # But then, in sonie, the installer always targets site A:
+            mount_L("ROOT_A", HOST_PATH)
+        # TODO Consider asserting that, in_sonie, hostinfo.label is ROOT_A
+        return _devinfo(host)
+
+    @property
+    def _target_site(self) -> str:
+        """The site (A or B) for (de)installation, i.e. not the current one"""
+        if cur_boot := self._current_boot():
+            return "sonic_b" if cur_boot.identifier == "sonic_a" else "sonic_a"
+
+        # We're in SONiE and SONIE always installs to site A
+        return "sonic_a"
+
+    def get_image_path(self, image) -> pathlib.Path | None:
         """Returns the image path."""
-        host_path = pathlib.Path(HOST_PATH)
-        key = image_version
-        if key.startswith(IMAGE_PREFIX):
-            key = key.replace(IMAGE_PREFIX, "", 1)
 
-        # If BOOT_LOADER_ENTRIES does not exist yet, then we are probably in SONIE.
-        # Fall back to image-A.
-        if not self.BOOT_LOADER_ENTRIES.is_dir():
-            return host_path / "image-A"
+        try:
+            _, conf = self._config_by_image(image)
+        except NotUnique:
+            version, conf_id = self._parse_image_name(image)
+            if not conf_id and self.can_install_twice():
+                # If conf_id is not given, prefer the target site, as get_image_path
+                # is apparently used to find the newly installed image
+                image = self._make_image_name(version, self._target_site)
+                _, conf = self._config_by_image(image)
 
-        confs = sdboot_config.find_configs(self.BOOT_LOADER_ENTRIES)
-        for entry, conf in confs.items():
-            if conf.version == key:
-                return host_path / conf.image_dir
+        if conf:
+            return self._hostpath(conf) / conf.image_dir
 
     @contextmanager
     def get_rootfs_path(self, image_path):
         """returns the path to the squashfs"""
         yield path.join(image_path, ROOTFS_NAME)
+
+
+def _devinfo(path: pathlib.Path) -> dict[str, str]:
+    """Info on a device mounted at the given path.
+
+  Returns:
+    A dict of device attributes as reported by `blkid`
+    (e.g. `{"LABEL": "EFI", "UUID": "123-...", ...}`).
+  """
+    def fail(msg):
+        raise RuntimeError(f"Cannot obtain host info for {path}: {msg}.")
+
+    if not path.is_mount():
+        fail("not mounted")
+
+    findmnt = f"findmnt -f --noheadings -o SOURCE {path} || echo {path}"
+    # || echo {path} ensures the output is not empty; if it was blkid
+    # would print info on all devices. If the path is bad, we'd rather
+    # have it fail.
+    cmd = f"blkid -o export $({findmnt})"
+    res = subprocess.run(cmd, shell=True, capture_output=True, text=True)
+    if res.returncode != 0:
+        fail(f"error {res.returncode}")
+    result = {}
+    for line in res.stdout.splitlines():
+        k, v = line.split("=", 1)
+        result[k] = v
+
+    return result
+
+
+def mount_L(label: str, path: str, mkdir: bool = False):
+    cmd = f"mount -L {label} {path}"
+    if mkdir:
+        cmd = f"mkdir -p {path} && {cmd}"
+    return subprocess.run(cmd, shell=True).returncode

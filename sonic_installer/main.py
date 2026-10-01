@@ -1,6 +1,5 @@
 import configparser
 import os
-import re
 import shutil
 import subprocess
 import sys
@@ -23,7 +22,9 @@ from sonic_py_common.general import getstatusoutput_noshell_pipe
 from .bootloader import get_bootloader
 from .common import (
     run_command, run_command_or_raise,
+    HOST_PATH,
     IMAGE_PREFIX,
+    OTHER_HOST_PATH,
     UPPERDIR_NAME,
     WORKDIR_NAME,
     DOCKERDIR_NAME,
@@ -285,7 +286,7 @@ def get_docker_opts():
         return [opt if opt != "fd://" else "unix://" for opt in opts]
 
 
-def migrate_sonic_packages(bootloader, binary_image_version):
+def migrate_sonic_packages(bootloader, new_image_dir, sonic_version):
     """ Migrate SONiC packages to new SONiC image. """
 
     TMP_DIR = "tmp"
@@ -298,8 +299,6 @@ def migrate_sonic_packages(bootloader, binary_image_version):
 
     packages_file = "packages.json"
     packages_path = os.path.join(PACKAGE_MANAGER_DIR, packages_file)
-    sonic_version = re.sub(IMAGE_PREFIX, '', binary_image_version, 1)
-    new_image_dir = bootloader.get_image_path(binary_image_version)
     session_id = str(uuid.uuid4())
     new_image_upper_dir = os.path.join("/", TMP_DIR, "image-{0}-upper-{1}".format(sonic_version, session_id))
     new_image_work_dir = os.path.join("/", TMP_DIR, "image-{0}-work-{1}".format(sonic_version, session_id))
@@ -631,18 +630,25 @@ def install(url, force, skip_platform_check=False, skip_migration=False, skip_pa
                 shutil.rmtree(new_image_dir)
                 raise
 
+        # Find the newly installed SONiC image directory.
+        new_image_dir = bootloader.get_image_path(binary_image_version)
+
         # Take a backup of current configuration
         if skip_migration:
             echo_and_log("Skipping configuration migration as requested in the command option.")
         else:
-            run_command(['config-setup', 'backup'])
+            target_host = HOST_PATH
+            if str(new_image_dir).startswith(OTHER_HOST_PATH):
+                target_host = OTHER_HOST_PATH
+            run_command(['config-setup', 'backup', target_host])
 
         if not bootloader.supports_package_migration(binary_image_version) and not skip_package_migration:
             echo_and_log("Warning: SONiC package migration is not supported for this bootloader/image", fg="yellow")
             skip_package_migration = True
 
         if not skip_package_migration:
-            migrate_sonic_packages(bootloader, binary_image_version)
+            sonic_version = binary_image_version.removeprefix(IMAGE_PREFIX)
+            migrate_sonic_packages(bootloader, new_image_dir, sonic_version)
 
     # Finally, sync filesystem
     run_command(["sync"])

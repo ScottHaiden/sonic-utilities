@@ -411,6 +411,27 @@ class BootAssessmentTest(unittest.TestCase):
                 sdboot_config.SdbootEntry("sonic_b", (1, 0)), True, True
             )
 
+    @mock.patch("sonic_sdboot_utils.boot_control_main.get_next_boot")
+    @mock.patch("sonic_sdboot_utils.boot_control_main.find_default_sonic")
+    @mock.patch("sonic_sdboot_utils.sdboot_config.set_oneshot")
+    def test_main_prepare_reboot_no_config_found(self, so, fds, gnb):
+        gnb.return_value = None
+        fds.return_value = None
+        with self.tempdir() as td:
+            with self.assertRaisesRegex(
+                SystemExit, re.escape("Could not find config to set next boot.")
+            ):
+                boot_control_main.main(
+                    argparse.Namespace(
+                        action="prepare-reboot",
+                        next_boot_flagfile_path=_DEV_NULL,
+                        boot_loader_entries_dir=td,
+                        include_bootcount_in_oneshot=True,
+                        dry_run=True,
+                    )
+                )
+            so.assert_not_called()
+
     def test_parse_args_default(self):
         for task in ["prepare-reboot", "reset-bootcount", "set-next-boot"]:
             self.assertEqual(

@@ -195,7 +195,13 @@ def bootloader_menu_config(
                 f"Could not find {name} artifact {item} within {boot_path}."
             )
 
-    var_log_size = int(os.getenv("VAR_LOG_SIZE", "4096"))
+    # TODO: put this as an argument instead.
+    # var_log_size defaults to zero, unset.
+    var_log_size = int(os.getenv("VAR_LOG_SIZE", "0"))
+    def option_if(cond: bool, opt: str) -> list[str]:
+        if not cond:
+            return []
+        return [opt]
 
     options = [
         f"root={root_arg}",
@@ -207,7 +213,7 @@ def bootloader_menu_config(
         "systemd.unified_cgroup_hierarchy=0",
         "apparmor=1",
         "security=apparmor",
-        f"varlog_size={var_log_size}",
+        *option_if(var_log_size != 0, f"varlog_size={var_log_size}"),
         "usbcore.autosuspend=-1",
         *extra_kernel_args,
     ]

@@ -177,7 +177,7 @@ def main(args: argparse.Namespace | None = None) -> None:
 
             # If the configs on disk don't make it work, nothing to be done.
             if next_selected is None:
-                sys.exit("Could not find config to set next boot.")
+                sys.exit(f"Could not find config to set next boot.")
 
             sdboot_config.set_oneshot(
                 next_selected, args.include_bootcount_in_oneshot, args.dry_run

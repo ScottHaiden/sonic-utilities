@@ -6,6 +6,7 @@ import sonic_installer.bootloader.bootloader as bl
 
 from unittest.mock import patch, mock_open
 
+@patch.multiple(bl.Bootloader, __abstractmethods__=set())
 def test_get_image_path():
     # Constants
     image = f'{bl.IMAGE_PREFIX}expeliarmus-{bl.IMAGE_PREFIX}abcde'
@@ -22,6 +23,7 @@ def test_get_image_path():
         # 1. No A/B slots, no direct match -> returns default path
         assert bootloader.get_image_path(image) == exp_image_path
 
+@patch.multiple(bl.Bootloader, __abstractmethods__=set())
 @patch('sonic_installer.bootloader.bootloader.path.exists')
 @patch('sonic_installer.bootloader.bootloader.path.isfile')
 @patch('builtins.open', new_callable=mock_open, read_data='build_version: "abcde"')
@@ -39,6 +41,7 @@ def test_get_image_path_ab_slots(mock_file, mock_isfile, mock_exists):
     bootloader = bl.Bootloader()
     assert bootloader.get_image_path(image) == os.path.join(bl.HOST_PATH, 'image-A')
 
+@patch.multiple(bl.Bootloader, __abstractmethods__=set())
 @patch('sonic_installer.bootloader.bootloader.path.exists')
 @patch('sonic_installer.bootloader.bootloader.path.isfile')
 def test_get_image_path_direct_with_rootfs(mock_isfile, mock_exists):
@@ -52,6 +55,7 @@ def test_get_image_path_direct_with_rootfs(mock_isfile, mock_exists):
     bootloader = bl.Bootloader()
     assert bootloader.get_image_path(image) == exp_path
 
+@patch.multiple(bl.Bootloader, __abstractmethods__=set())
 @patch('sonic_installer.bootloader.bootloader.path.exists', return_value=False)
 @patch('sonic_installer.bootloader.bootloader.path.isdir')
 @patch('builtins.open', new_callable=mock_open, read_data='image-A')
@@ -63,6 +67,7 @@ def test_get_image_path_fallback_to_b(mock_file, mock_isdir, mock_exists):
     bootloader = bl.Bootloader()
     assert bootloader.get_image_path(image) == os.path.join(bl.HOST_PATH, 'image-B')
 
+@patch.multiple(bl.Bootloader, __abstractmethods__=set())
 @patch('sonic_installer.bootloader.bootloader.path.exists', return_value=False)
 @patch('sonic_installer.bootloader.bootloader.path.isdir')
 @patch('builtins.open', new_callable=mock_open, read_data='image-B')
@@ -74,6 +79,7 @@ def test_get_image_path_fallback_to_a(mock_file, mock_isdir, mock_exists):
     bootloader = bl.Bootloader()
     assert bootloader.get_image_path(image) == os.path.join(bl.HOST_PATH, 'image-A')
 
+@patch.multiple(bl.Bootloader, __abstractmethods__=set())
 @patch('sonic_installer.bootloader.bootloader.path.exists', return_value=False)
 @patch('sonic_installer.bootloader.bootloader.path.isdir')
 @patch('builtins.open', new_callable=mock_open, read_data='some other cmdline')
@@ -85,6 +91,7 @@ def test_get_image_path_fallback_default_a(mock_file, mock_isdir, mock_exists):
     bootloader = bl.Bootloader()
     assert bootloader.get_image_path(image) == os.path.join(bl.HOST_PATH, 'image-A')
 
+@patch.multiple(bl.Bootloader, __abstractmethods__=set())
 @patch('sonic_installer.bootloader.bootloader.path.exists', return_value=False)
 @patch('sonic_installer.bootloader.bootloader.path.isdir', return_value=False)
 @patch('builtins.open', side_effect=OSError("File not found"))
@@ -95,6 +102,7 @@ def test_get_image_path_exception_handling(mock_file, mock_isdir, mock_exists):
     bootloader = bl.Bootloader()
     assert bootloader.get_image_path(image) == exp_path
 
+@patch.multiple(bl.Bootloader, __abstractmethods__=set())
 @patch('sonic_installer.bootloader.bootloader.yaml.safe_load')
 @patch('sonic_installer.bootloader.bootloader.path.exists')
 @patch('sonic_installer.bootloader.bootloader.path.isfile')
@@ -124,3 +132,9 @@ def test_get_image_path_attribute_error(mock_file, mock_isfile, mock_exists, moc
     # Since fallback_slot_path is NOT set and /proc/cmdline fails, it returns default path
     exp_path = os.path.join(bl.HOST_PATH, bl.IMAGE_DIR_PREFIX) + 'abcde'
     assert bootloader.get_image_path(image) == exp_path
+
+@patch.multiple(bl.Bootloader, __abstractmethods__=set())
+def test_can_install_twice():
+    bootloader = bl.Bootloader()
+    assert bootloader.can_install_twice() is False
+

@@ -166,6 +166,22 @@ class SdbootConfigTest(unittest.TestCase):
         self.assertEqual(conf.key_str(), "0x0000000000abcdef")
         self.assertEqual(conf.to_dict()["sort-key"], "0x0000000000abcdef")
 
+    def test_option_get(self):
+        conf = sdboot_config.SdbootConfig(
+            title="example-os",
+            version="example-os",
+            sort_key=0,
+            linux=pathlib.Path("dev/null"),
+            initrd=pathlib.Path("dev/null"),
+            options=["rw", "root=UUID=1234", "console=ttyS0,115200n8"],
+            image_dir=pathlib.Path("image-A"),
+        )
+
+        self.assertEqual(conf.option_getkey("root"), "UUID=1234")
+        self.assertEqual(conf.option_getkey("console"), "ttyS0,115200n8")
+        self.assertIsNone(conf.option_getkey("rw"))
+        self.assertIsNone(conf.option_getkey("nonexistent"))
+
     def test_bootcount_parse_and_roundtrip(self):
         cases = {
             "sonic_a": sdboot_config.SdbootEntry("sonic_a", None),

@@ -2,6 +2,7 @@
 Abstract Bootloader class
 """
 
+import abc
 from contextlib import contextmanager
 from os import path
 import yaml
@@ -16,55 +17,70 @@ from ..common import (
     ROOTFS_NAME,
 )
 
-class Bootloader(object):
+class Bootloader(abc.ABC):
 
     NAME = None
     DEFAULT_IMAGE_PATH = None
 
+    def can_install_twice(self) -> bool:
+      return False
+
+    @abc.abstractmethod
     def get_current_image(self):
         """returns name of the current image"""
         raise NotImplementedError
 
+    @abc.abstractmethod
     def get_next_image(self):
         """returns name of the next image"""
         raise NotImplementedError
 
+    @abc.abstractmethod
     def get_installed_images(self):
         """returns list of installed images"""
         raise NotImplementedError
 
+    @abc.abstractmethod
     def set_default_image(self, image: str) -> bool:
         """Sets default image to boot from. Returns True on success, False otherwise."""
         raise NotImplementedError
 
+    @abc.abstractmethod
     def set_next_image(self, image: str) -> bool:
         """Sets next image to boot from. Returns True on success, False otherwise."""
         raise NotImplementedError
 
+    @abc.abstractmethod
     def install_image(self, image_path):
         """install new image"""
         raise NotImplementedError
 
+    @abc.abstractmethod
     def remove_image(self, image):
         """remove existing image"""
         raise NotImplementedError
 
+    @abc.abstractmethod
     def get_binary_image_version(self, image_path):
         """returns the version of the image"""
         raise NotImplementedError
 
+    @abc.abstractmethod
     def verify_image_platform(self, image_path):
         """Verify image is of the same platform as the running platform"""
         raise NotImplementedError
 
+    @abc.abstractmethod
     def verify_secureboot_image(self, image_path):
         """verify that the image is secure running image"""
         raise NotImplementedError
 
+    @abc.abstractmethod
     def set_fips(self, image, enable):
         """set fips"""
         raise NotImplementedError
 
+    @abc.abstractmethod
     def get_fips(self, image):
         """returns true if fips set"""
         raise NotImplementedError
@@ -79,6 +95,7 @@ class Bootloader(object):
         """tells if the image supports package migration"""
         return True
 
+    @abc.abstractmethod
     def verify_image_sign(self, image_path):
         """verify image signature is valid"""
         raise NotImplementedError

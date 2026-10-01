@@ -44,3 +44,6 @@ class OnieInstallerBootloader(Bootloader): # pylint: disable=abstract-method
 
     def verify_secureboot_image(self, image_path):
         return os.path.isfile(image_path)
+
+    def verify_image_sign(self, image_path):
+        return False

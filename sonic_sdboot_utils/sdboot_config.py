@@ -217,6 +217,17 @@ class SdbootConfig:
             f.write(f"options           {options}\n")
             f.write(f"#sonic:image-dir# {self.image_dir}\n")
 
+    def option_getkey(self, name: str) -> str | None:
+        """Searches options for name=val; returns val if name is found, or None."""
+        for o in self.options:
+            kv = o.split("=", maxsplit=1)
+            if len(kv) != 2:
+                continue
+            key, val = kv
+            if key == name:
+                return val
+        return None
+
     def __eq__(self, other) -> bool:
         def inner():
             yield self.title == other.title

@@ -238,6 +238,9 @@ class AbootBootloader(Bootloader):
             return cert is not None
         return True
 
+    def verify_image_sign(self, image_path):
+        return False
+
     @classmethod
     def getCert(cls, swiFile):
         with zipfile.ZipFile(swiFile, 'r') as swi:

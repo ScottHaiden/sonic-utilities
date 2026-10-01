@@ -361,6 +361,7 @@ class MainTest(unittest.TestCase):
 
     @mock.patch("os.getenv")
     def test_bootloader_menu_config_happy_path(self, getenv):
+        self.maxDiff = None
         env = {}
         # Override new id finder to return an otherwise impossible ID.
         getenv.side_effect = env.get
@@ -414,7 +415,6 @@ class MainTest(unittest.TestCase):
                         "systemd.unified_cgroup_hierarchy=0",
                         "apparmor=1",
                         "security=apparmor",
-                        "varlog_size=4096",
                         "usbcore.autosuspend=-1",
                     ],
                     "sort-key": "0x000000000000002a",

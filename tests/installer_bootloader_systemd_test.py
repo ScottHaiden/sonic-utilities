@@ -1,39 +1,50 @@
+from contextlib import contextmanager
 import pathlib
+import subprocess
 import tempfile
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
+import pytest
 from sonic_installer.bootloader import systemd_boot
 from sonic_sdboot_utils import sdboot_config
 
 
-def create_sdboot_config(version: str, image_dir: str):
+def create_sdboot_config(version: str, image_dir: str, root_uuid: str = "1"):
     return sdboot_config.SdbootConfig(
         title="ignored title",
         version=version,
         sort_key=((1 << 64) - 1),
         linux=pathlib.Path("dev/null"),
         initrd=pathlib.Path("dev/null"),
-        options=["rw"],
+        options=["rw", f"root=UUID={root_uuid}"],
         image_dir=pathlib.Path(image_dir),
     )
 
 
-@patch("sonic_sdboot_utils.sdboot_config.find_configs")
-def test_get_image_path_happy_path_one_entry(fc_mock):
-    fc_mock.return_value = {"sonic_a": create_sdboot_config("cool-version", "image-A")}
-    bootloader = systemd_boot.SystemdBootBootloader()
-    assert bootloader.get_image_path("cool-version") == pathlib.Path(
-        "/host/image-A"
-    )
+@contextmanager
+def _subject(entries_dir=True, can_install_twice: bool = False):
+    result = systemd_boot.SystemdBootBootloader()
+
+    # mock hostinfo resolution
+    result._hostinfo = {'UUID': '1', 'LABEL': 'ROOT_A'}
+
+    result._CAN_INSTALL_TWICE = can_install_twice
+
+    path = Mock()
+    path.is_dir.return_value = entries_dir
+    result.BOOT_LOADER_ENTRIES = path
+    yield result
 
 
 @patch("sonic_sdboot_utils.sdboot_config.find_configs")
-def test_get_image_path_happy_path_one_entry_with_prefix(fc_mock):
+def test_get_image_path_one_entry(fc_mock):
     fc_mock.return_value = {"sonic_a": create_sdboot_config("cool-version", "image-A")}
-    bootloader = systemd_boot.SystemdBootBootloader()
-    assert bootloader.get_image_path("SONiC-OS-cool-version") == pathlib.Path(
-        "/host/image-A"
-    )
+    expected = pathlib.Path("/host/image-A")
+    with _subject() as bootloader:
+        assert bootloader.get_image_path("cool-version") == expected
+        assert bootloader.get_image_path("SONiC-OS-cool-version") == expected
+        assert bootloader.get_image_path("cool-version") == expected
+        assert not bootloader.get_image_path("lame-version")
 
 
 @patch("sonic_sdboot_utils.sdboot_config.find_configs")
@@ -42,28 +53,19 @@ def test_get_image_path_happy_path_two_entries(fc_mock):
         "sonic_a": create_sdboot_config("cool-version", "image-A"),
         "sonic_b": create_sdboot_config("lame-version", "image-B"),
     }
-    with tempfile.TemporaryDirectory() as td:
-        bootloader = systemd_boot.SystemdBootBootloader()
-        bootloader.BOOT_LOADER_ENTRIES = pathlib.Path(td)
+    with _subject() as bootloader:
         assert bootloader.get_image_path("lame-version") == pathlib.Path(
             "/host/image-B"
         )
 
 
 @patch("sonic_sdboot_utils.sdboot_config.find_configs")
-def test_get_image_path_happy_path_two_entries_no_ble(fc_mock):
+def test_get_image_path_does_not_exist(fc_mock):
     # Test that we don't even call find_configs if the boot loader entries dir
     # doesn't exist
-    fc_mock.return_value = {
-        "sonic_a": create_sdboot_config("cool-version", "image-A"),
-        "sonic_b": create_sdboot_config("lame-version", "image-B"),
-    }
-    with tempfile.TemporaryDirectory() as td:
-        bootloader = systemd_boot.SystemdBootBootloader()
-        bootloader.BOOT_LOADER_ENTRIES = pathlib.Path(td) / "nodir"
-        assert bootloader.get_image_path("lame-version") == pathlib.Path(
-            "/host/image-A"
-        )
+    fc_mock.return_value = {}
+    with _subject(entries_dir=False) as bootloader:
+        assert not bootloader.get_image_path("lame-version")
     assert fc_mock.not_called()
 
 
@@ -73,9 +75,7 @@ def test_get_image_path_happy_path_two_entries_with_prefix(fc_mock):
         "sonic_a": create_sdboot_config("cool-version", "image-A"),
         "sonic_b": create_sdboot_config("lame-version", "image-B"),
     }
-    with tempfile.TemporaryDirectory() as td:
-        bootloader = systemd_boot.SystemdBootBootloader()
-        bootloader.BOOT_LOADER_ENTRIES = pathlib.Path(td)
+    with _subject() as bootloader:
         assert bootloader.get_image_path("SONiC-OS-lame-version") == pathlib.Path(
             "/host/image-B"
         )
@@ -83,17 +83,47 @@ def test_get_image_path_happy_path_two_entries_with_prefix(fc_mock):
 
 @patch("sonic_sdboot_utils.sdboot_config.find_configs")
 def test_get_image_path_happy_path_two_entries_with_prefix_no_ble(fc_mock):
+    fc_mock.return_value = {}
+    with _subject(entries_dir=False) as bootloader:
+        assert not bootloader.get_image_path("SONiC-OS-cool-version")
+    assert fc_mock.not_called()
+
+
+@patch("pathlib.Path.is_mount", return_value=True)  # for /mnt/other_host
+@patch("sonic_sdboot_utils.sdboot_config.find_configs")
+@patch("sonic_sdboot_utils.sdboot_config.get_cur_boot")
+def test_get_image_path_on_other_root(gcb_mock, fc_mock, _):
     fc_mock.return_value = {
         "sonic_a": create_sdboot_config("cool-version", "image-A"),
-        "sonic_b": create_sdboot_config("lame-version", "image-B"),
+        "sonic_b": create_sdboot_config("lame-version", "image-B", root_uuid="2"),
     }
-    with tempfile.TemporaryDirectory() as td:
-        bootloader = systemd_boot.SystemdBootBootloader()
-        bootloader.BOOT_LOADER_ENTRIES = pathlib.Path(td) / "nodir"
-        assert bootloader.get_image_path("SONiC-OS-lame-version") == pathlib.Path(
-            "/host/image-A"
+    gcb_mock.return_value = sdboot_config.SdbootEntry("sonic_a", None)
+    with _subject(can_install_twice=True) as bootloader:
+        image_B = pathlib.Path("/mnt/other_host/image-B")
+        # default
+        assert bootloader.get_image_path("SONiC-OS-lame-version") == image_B
+        # with explicit @conf_id
+        assert bootloader.get_image_path("SONiC-OS-lame-version@sonic_b") == image_B
+        # with wrong @conf_id
+        assert not bootloader.get_image_path("SONiC-OS-lame-version@sonic_a")
+
+
+@patch("pathlib.Path.is_mount", return_value=True)  # for /mnt/other_host
+@patch("sonic_sdboot_utils.sdboot_config.find_configs")
+@patch("sonic_sdboot_utils.sdboot_config.get_cur_boot")
+def test_get_image_path_on_other_root_same_version(gcb_mock, fc_mock, _):
+    fc_mock.return_value = {
+        "sonic_a": create_sdboot_config("cool-version", "image-A"),
+        "sonic_b": create_sdboot_config("cool-version", "image-B", root_uuid="2"),
+    }
+    gcb_mock.return_value = sdboot_config.SdbootEntry("sonic_a", None)
+    with _subject(can_install_twice=True) as bootloader:
+        image_B = pathlib.Path("/mnt/other_host/image-B")
+        assert bootloader.get_image_path("SONiC-OS-cool-version") == image_B
+        assert bootloader.get_image_path("SONiC-OS-cool-version@sonic_b") == image_B
+        assert bootloader.get_image_path("SONiC-OS-cool-version@sonic_a") == (
+            pathlib.Path("/host/image-A")
         )
-    assert fc_mock.not_called()
 
 
 @patch("sonic_sdboot_utils.sdboot_config.find_configs")
@@ -102,9 +132,7 @@ def test_get_installed_images(fc_mock):
         "sonic_a": create_sdboot_config("cool-version", "image-A"),
         "sonic_b": create_sdboot_config("lame-version", "image-B"),
     }
-    with tempfile.TemporaryDirectory() as td:
-        bootloader = systemd_boot.SystemdBootBootloader()
-        bootloader.BOOT_LOADER_ENTRIES = pathlib.Path(td)
+    with _subject() as bootloader:
         assert bootloader.get_installed_images() == [
                 "SONiC-OS-cool-version",
                 "SONiC-OS-lame-version",
@@ -115,11 +143,8 @@ def test_get_installed_images(fc_mock):
 def test_get_installed_images_no_ble(fc_mock):
     fc_mock.return_value = {
         "sonic_a": create_sdboot_config("cool-version", "image-A"),
-        "sonic_b": create_sdboot_config("lame-version", "image-B"),
     }
-    with tempfile.TemporaryDirectory() as td:
-        bootloader = systemd_boot.SystemdBootBootloader()
-        bootloader.BOOT_LOADER_ENTRIES = pathlib.Path(td) / "nodir"
+    with _subject(entries_dir=False) as bootloader:
         assert bootloader.get_installed_images() == []
     assert fc_mock.not_called()
 
@@ -129,9 +154,7 @@ def test_get_installed_images_no_ble(fc_mock):
 def test_get_current_image(gcb_mock, fc_mock):
     gcb_mock.return_value = sdboot_config.SdbootEntry("sonic_a", None)
     fc_mock.return_value = {"sonic_a": create_sdboot_config("cool-version", "image-A")}
-    with tempfile.TemporaryDirectory() as td:
-        bootloader = systemd_boot.SystemdBootBootloader()
-        bootloader.BOOT_LOADER_ENTRIES = pathlib.Path(td)
+    with _subject() as bootloader:
         assert bootloader.get_current_image() == "SONiC-OS-cool-version"
 
 
@@ -140,21 +163,23 @@ def test_get_current_image(gcb_mock, fc_mock):
 def test_get_current_image_no_ble(gcb_mock, fc_mock):
     gcb_mock.return_value = sdboot_config.SdbootEntry("sonic_a", None)
     fc_mock.return_value = {"sonic_a": create_sdboot_config("cool-version", "image-A")}
-    with tempfile.TemporaryDirectory() as td:
-        bootloader = systemd_boot.SystemdBootBootloader()
-        bootloader.BOOT_LOADER_ENTRIES = pathlib.Path(td) / "nodir"
+    with _subject(entries_dir=False) as bootloader:
         assert bootloader.get_current_image() is None
     assert fc_mock.not_called()
 
 
+@patch("pathlib.Path.is_dir", return_value=True)
 @patch("sonic_sdboot_utils.sdboot_config.find_configs")
-def test_conf_from_image(fc_mock):
-    fc_mock.return_value = {"sonic_a": create_sdboot_config("cool-version", "image-A")}
+def test_config_by_image(fc_mock, _path_is_dir_mock):
+    expected = create_sdboot_config("cool-version", "image-A")
+    fc_mock.return_value = {"sonic_a": expected}
     bootloader = systemd_boot.SystemdBootBootloader()
     # Test with prefix
-    assert bootloader._conf_from_image("SONiC-OS-cool-version") == "sonic_a"
+    entry, actual = bootloader._config_by_image("SONiC-OS-cool-version")
+    assert entry.identifier == "sonic_a" and actual == expected
     # Test without prefix
-    assert bootloader._conf_from_image("cool-version") == "sonic_a"
+    entry, actual = bootloader._config_by_image("cool-version")
+    assert entry.identifier == "sonic_a" and actual == expected
 
 
 @patch("sonic_sdboot_utils.sdboot_config.find_configs")
@@ -188,4 +213,119 @@ def test_set_next_image(fc_mock, snb_mock):
         bootloader.BOOT_LOADER_ENTRIES = pathlib.Path(td) / "nodir"
         assert bootloader.set_next_image("SONiC-OS-cool-version") is False
 
+
+@patch("sonic_installer.bootloader.systemd_boot.subprocess.run")
+def test_devinfo_success(run_mock):
+    path = Mock(spec=pathlib.Path)
+    path.__str__ = Mock(return_value="/host")
+    path.is_mount.return_value = True
+    run_mock.return_value = subprocess.CompletedProcess(
+        args="",
+        returncode=0,
+        stdout="DEVNAME=/dev/sda3\nLABEL=ROOT_A\nUUID=1234-5678\n",
+    )
+
+    result = systemd_boot._devinfo(path)
+
+    assert result == {
+        "DEVNAME": "/dev/sda3",
+        "LABEL": "ROOT_A",
+        "UUID": "1234-5678",
+    }
+    run_mock.assert_called_once_with(
+        "blkid -o export $(findmnt -f --noheadings -o SOURCE /host || echo /host)",
+        shell=True,
+        capture_output=True,
+        text=True,
+    )
+
+
+@patch("sonic_installer.bootloader.systemd_boot.subprocess.run")
+def test_devinfo_not_mounted(run_mock):
+    path = Mock(spec=pathlib.Path)
+    path.__str__ = Mock(return_value="/host")
+    path.is_mount.return_value = False
+
+    with pytest.raises(
+        RuntimeError, match="Cannot obtain host info for /host: not mounted."
+    ):
+        systemd_boot._devinfo(path)
+
+    run_mock.assert_not_called()
+
+
+@patch("sonic_installer.bootloader.systemd_boot.subprocess.run")
+def test_devinfo_blkid_error(run_mock):
+    path = Mock(spec=pathlib.Path)
+    path.__str__ = Mock(return_value="/host")
+    path.is_mount.return_value = True
+    run_mock.return_value = subprocess.CompletedProcess(
+        args="", returncode=2, stdout=""
+    )
+
+    with pytest.raises(
+        RuntimeError, match="Cannot obtain host info for /host: error 2."
+    ):
+        systemd_boot._devinfo(path)
+
+
+@patch("sonic_installer.bootloader.systemd_boot._devinfo")
+@patch("sonic_installer.bootloader.systemd_boot.mount_L")
+@patch("pathlib.Path.is_mount", return_value=True)
+def test_hostinfo_in_sonic(_is_mount_mock, mount_mock, devinfo_mock):
+    expected = {"UUID": "1", "LABEL": "ROOT_A"}
+    devinfo_mock.return_value = expected
+    bootloader = systemd_boot.SystemdBootBootloader()
+    bootloader.get_current_image = Mock(return_value="SONiC-OS-cool-version")
+
+    assert bootloader._hostinfo == expected
+    assert bootloader._hostinfo == expected  # cached_property
+    mount_mock.assert_not_called()
+    devinfo_mock.assert_called_once_with(pathlib.Path("/host"))
+
+
+@patch("sonic_installer.bootloader.systemd_boot._devinfo")
+@patch("sonic_installer.bootloader.systemd_boot.mount_L")
+@patch("pathlib.Path.is_mount", return_value=False)
+def test_hostinfo_in_sonic_not_mounted(
+    _is_mount_mock, mount_mock, devinfo_mock
+):
+    bootloader = systemd_boot.SystemdBootBootloader()
+    bootloader.get_current_image = Mock(return_value="SONiC-OS-cool-version")
+
+    _ = bootloader._hostinfo
+    mount_mock.assert_not_called()
+    devinfo_mock.assert_called_once_with(pathlib.Path("/host"))
+
+
+@patch("sonic_installer.bootloader.systemd_boot._devinfo")
+@patch("sonic_installer.bootloader.systemd_boot.mount_L")
+@patch("pathlib.Path.is_mount", return_value=True)
+def test_hostinfo_in_sonie_already_mounted(
+    _is_mount_mock, mount_mock, devinfo_mock
+):
+    expected = {"UUID": "1", "LABEL": "ROOT_A"}
+    devinfo_mock.return_value = expected
+    bootloader = systemd_boot.SystemdBootBootloader()
+    bootloader.get_current_image = Mock(return_value=None)
+
+    assert bootloader._hostinfo == expected
+    mount_mock.assert_not_called()
+    devinfo_mock.assert_called_once_with(pathlib.Path("/host"))
+
+
+@patch("sonic_installer.bootloader.systemd_boot._devinfo")
+@patch("sonic_installer.bootloader.systemd_boot.mount_L")
+@patch("pathlib.Path.is_mount", return_value=False)
+def test_hostinfo_in_sonie_mounts_root_a(
+    _is_mount_mock, mount_mock, devinfo_mock
+):
+    expected = {"UUID": "1", "LABEL": "ROOT_A"}
+    devinfo_mock.return_value = expected
+    bootloader = systemd_boot.SystemdBootBootloader()
+    bootloader.get_current_image = Mock(return_value=None)
+
+    assert bootloader._hostinfo == expected
+    mount_mock.assert_called_once_with("ROOT_A", "/host")
+    devinfo_mock.assert_called_once_with(pathlib.Path("/host"))
 

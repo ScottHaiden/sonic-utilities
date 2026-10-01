@@ -12,6 +12,7 @@ from shlex import join
 from .exception import SonicRuntimeException
 
 HOST_PATH = '/host'
+OTHER_HOST_PATH = '/mnt/other_host'
 IMAGE_PREFIX = 'SONiC-OS-'
 IMAGE_DIR_PREFIX = 'image-'
 ROOTFS_NAME = 'fs.squashfs'
