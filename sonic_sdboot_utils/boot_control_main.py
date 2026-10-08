@@ -168,6 +168,12 @@ def main(args: argparse.Namespace | None = None) -> None:
                 args.next_boot_flagfile_path,
             )
         case "prepare-reboot":
+            # If there's already a oneshot set, then we shouldn't override it.
+            # This can happen in sonie with sonie-boot-assessment, or someone could
+            # set the oneshot manually.
+            if sdboot_config.get_oneshot(args.efivars_path) is not None:
+                return
+
             # get next_selected from flag file if possible.
             next_selected = get_next_boot(args.next_boot_flagfile_path)
 

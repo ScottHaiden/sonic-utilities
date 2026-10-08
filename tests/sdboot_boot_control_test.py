@@ -369,10 +369,36 @@ class BootAssessmentTest(unittest.TestCase):
                 boot_control_main.find_default_sonic(td / "nonexistent_dir")
             )
 
+    @mock.patch("sonic_sdboot_utils.sdboot_config.get_oneshot")
     @mock.patch("sonic_sdboot_utils.boot_control_main.get_next_boot")
     @mock.patch("sonic_sdboot_utils.boot_control_main.find_default_sonic")
     @mock.patch("sonic_sdboot_utils.sdboot_config.set_oneshot")
-    def test_main_prepare_reboot_happy_path_next_boot_set(self, so, fds, gnb):
+    def test_main_prepare_reboot_oneshot_already_set(self, so, fds, gnb, go):
+        efivars_path = pathlib.Path("/path/that/doesn't/exist")
+        go.return_value = sdboot_config.SdbootEntry("sonic_a", (1, 0))
+        with self.tempdir() as td:
+            boot_control_main.main(
+                argparse.Namespace(
+                    action="prepare-reboot",
+                    next_boot_flagfile_path=_DEV_NULL,
+                    boot_loader_entries_dir=td,
+                    efivars_path=efivars_path,
+                    include_bootcount_in_oneshot=True,
+                    dry_run=True,
+                )
+            )
+            go.assert_called_once_with(efivars_path)
+            gnb.assert_not_called()
+            fds.assert_not_called()
+            so.assert_not_called()
+
+    @mock.patch("sonic_sdboot_utils.sdboot_config.get_oneshot")
+    @mock.patch("sonic_sdboot_utils.boot_control_main.get_next_boot")
+    @mock.patch("sonic_sdboot_utils.boot_control_main.find_default_sonic")
+    @mock.patch("sonic_sdboot_utils.sdboot_config.set_oneshot")
+    def test_main_prepare_reboot_happy_path_next_boot_set(self, so, fds, gnb, go):
+        efivars_path = pathlib.Path("/path/that/doesn't/exist")
+        go.return_value = None
         with self.tempdir() as td:
             gnb.side_effect = [sdboot_config.SdbootEntry("sonic_b", (1, 0))]
             boot_control_main.main(
@@ -380,20 +406,28 @@ class BootAssessmentTest(unittest.TestCase):
                     action="prepare-reboot",
                     next_boot_flagfile_path=_DEV_NULL,
                     boot_loader_entries_dir=td,
+                    efivars_path=efivars_path,
                     include_bootcount_in_oneshot=True,
                     dry_run=True,
                 )
             )
-            gnb.expect_called_once_with(_DEV_NULL)
-            fds.expect_not_called()
-            so.expect_called_once_with(
+            go.assert_called_once_with(efivars_path)
+            gnb.assert_called_once_with(_DEV_NULL)
+            fds.assert_not_called()
+            so.assert_called_once_with(
                 sdboot_config.SdbootEntry("sonic_b", (1, 0)), True, True
             )
 
+    @mock.patch("sonic_sdboot_utils.sdboot_config.get_oneshot")
     @mock.patch("sonic_sdboot_utils.boot_control_main.get_next_boot")
     @mock.patch("sonic_sdboot_utils.boot_control_main.find_default_sonic")
     @mock.patch("sonic_sdboot_utils.sdboot_config.set_oneshot")
-    def test_main_prepare_reboot_happy_path_next_boot_not_set(self, so, fds, gnb):
+    def test_main_prepare_reboot_happy_path_next_boot_not_set(
+        self, so, fds, gnb, go
+    ):
+        efivars_path = pathlib.Path("/path/that/doesn't/exist")
+        go.return_value = None
+        gnb.return_value = None
         fds.side_effect = [sdboot_config.SdbootEntry("sonic_b", (1, 0))]
         with self.tempdir() as td:
             boot_control_main.main(
@@ -401,20 +435,25 @@ class BootAssessmentTest(unittest.TestCase):
                     action="prepare-reboot",
                     next_boot_flagfile_path=_DEV_NULL,
                     boot_loader_entries_dir=td,
+                    efivars_path=efivars_path,
                     include_bootcount_in_oneshot=True,
                     dry_run=True,
                 )
             )
-            gnb.expect_called_once_with(_DEV_NULL)
-            fds.expect_called_once_with(td)
-            so.expect_called_once_with(
+            go.assert_called_once_with(efivars_path)
+            gnb.assert_called_once_with(_DEV_NULL)
+            fds.assert_called_once_with(td)
+            so.assert_called_once_with(
                 sdboot_config.SdbootEntry("sonic_b", (1, 0)), True, True
             )
 
+    @mock.patch("sonic_sdboot_utils.sdboot_config.get_oneshot")
     @mock.patch("sonic_sdboot_utils.boot_control_main.get_next_boot")
     @mock.patch("sonic_sdboot_utils.boot_control_main.find_default_sonic")
     @mock.patch("sonic_sdboot_utils.sdboot_config.set_oneshot")
-    def test_main_prepare_reboot_no_config_found(self, so, fds, gnb):
+    def test_main_prepare_reboot_no_config_found(self, so, fds, gnb, go):
+        efivars_path = pathlib.Path("/path/that/doesn't/exist")
+        go.return_value = None
         gnb.return_value = None
         fds.return_value = None
         with self.tempdir() as td:
@@ -426,10 +465,12 @@ class BootAssessmentTest(unittest.TestCase):
                         action="prepare-reboot",
                         next_boot_flagfile_path=_DEV_NULL,
                         boot_loader_entries_dir=td,
+                        efivars_path=efivars_path,
                         include_bootcount_in_oneshot=True,
                         dry_run=True,
                     )
                 )
+            go.assert_called_once_with(efivars_path)
             so.assert_not_called()
 
     def test_parse_args_default(self):
