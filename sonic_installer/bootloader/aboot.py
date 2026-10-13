@@ -25,7 +25,10 @@ from ..common import (
    run_command_or_raise,
    default_sigpipe,
 )
-from .bootloader import Bootloader
+from .bootloader import (
+    Bootloader,
+    UnsupportedBootloaderSetting,
+)
 
 _secureboot = None
 DEFAULT_SWI_IMAGE = 'sonic.swi'
@@ -68,6 +71,11 @@ class AbootBootloader(Bootloader):
     NAME = 'aboot'
     BOOT_CONFIG_PATH = os.path.join(HOST_PATH, 'boot-config')
     DEFAULT_IMAGE_PATH = '/tmp/sonic_image.swi'
+
+    def __init__(self, *, allow_duplicate_versions: bool):
+        super().__init__(allow_duplicate_versions=allow_duplicate_versions)
+        if allow_duplicate_versions:
+            raise UnsupportedBootloaderSetting(f"{self.NAME} does not support duplicate versions.")
 
     def _boot_config_read(self, path=BOOT_CONFIG_PATH):
         config = collections.OrderedDict()

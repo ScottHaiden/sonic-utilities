@@ -17,13 +17,40 @@ from ..common import (
     ROOTFS_NAME,
 )
 
+class UnsupportedBootloaderSetting(Exception):
+    """Raised when a requested feature is unsupported by a bootloader class."""
+    pass
+
 class Bootloader(abc.ABC):
 
     NAME = None
     DEFAULT_IMAGE_PATH = None
 
+    @abc.abstractmethod
+    def __init__(self, *, allow_duplicate_versions: bool):
+        """A noop constructor that nevertheless enforces an API.
+
+        By requiring that all bootloader classes implement this constructor and
+        call super(), passing along their arguments, we can enforce that new
+        arguments added to one instance of bootloader do not get forgotten in
+        others.
+
+        Args:
+          allow_duplicate_versions: bool.
+            If true, allow installing the same version of SONiC twice. If false,
+            an attempt to install a version of sonic that is already installed
+            will skip the install and instead simply set that version as the
+            default.
+
+        Raises:
+          UnsupportedBootloaderSetting.
+            Raised if a setting is requested that is not supported by the
+            bootloader class implementation.
+        """
+        pass
+
     def can_install_twice(self) -> bool:
-      return False
+        return False
 
     @abc.abstractmethod
     def get_current_image(self):

@@ -7,6 +7,7 @@ from unittest.mock import Mock, patch, call, mock_open
 import pytest
 from pytest import mark
 from sonic_installer.bootloader import sonie
+from sonic_installer.bootloader.bootloader import UnsupportedBootloaderSetting
 from sonic_installer.exception import SonicRuntimeException
 
 installed_images = [
@@ -19,7 +20,7 @@ installed_images = [
 @mark.parametrize('var, expected_value',
                   [('bootcount_env', 1), ('bootcount_env', None)])
 def test_get_grub_env_var(var, expected_value):
-    bootloader = sonie.SonieGrubBootloader()
+    bootloader = sonie.SonieGrubBootloader(allow_duplicate_versions=False)
 
     with patch('sonic_installer.bootloader.sonie.subprocess.check_output') as mock_cmd:
         mock_cmd.return_value = f'{var}={expected_value}'
@@ -27,7 +28,7 @@ def test_get_grub_env_var(var, expected_value):
 
 
 def test_get_grub_env_var_raises():
-    bootloader = sonie.SonieGrubBootloader()
+    bootloader = sonie.SonieGrubBootloader(allow_duplicate_versions=False)
 
     with patch('sonic_installer.bootloader.sonie.subprocess.check_output') as mock_cmd:
         mock_cmd.side_effect = subprocess.CalledProcessError(1, 'cmd', output='error')
@@ -36,7 +37,7 @@ def test_get_grub_env_var_raises():
 
 
 def test_set_grub_env_var_raises():
-    bootloader = sonie.SonieGrubBootloader()
+    bootloader = sonie.SonieGrubBootloader(allow_duplicate_versions=False)
 
     with patch('sonic_installer.bootloader.sonie.run_command') as mock_cmd:
         mock_cmd.side_effect = subprocess.CalledProcessError(1, 'cmd', output='error')
@@ -59,7 +60,7 @@ def test_set_default_image(mock_check_output):
     mock_check_output.return_value = ''
 
     with patch('sonic_installer.bootloader.sonie.run_command') as mock_cmd:
-        bootloader = sonie.SonieGrubBootloader()
+        bootloader = sonie.SonieGrubBootloader(allow_duplicate_versions=False)
         bootloader.get_installed_images = Mock(return_value=installed_images)
         bootloader.set_default_image(image)
         mock_cmd.assert_has_calls(expected_calls)
@@ -75,7 +76,7 @@ def test_set_next_image_same_preference(mock_check_output):
         return 0
 
     with patch('sonic_installer.bootloader.sonie.run_command') as mock_cmd:
-        bootloader = sonie.SonieGrubBootloader()
+        bootloader = sonie.SonieGrubBootloader(allow_duplicate_versions=False)
         bootloader.get_installed_images = Mock(return_value=installed_images)
         bootloader._get_grub_env_var = Mock(side_effect=_get_grub_env_var)
 
@@ -103,7 +104,7 @@ def test_set_next_image_diff_preference(mock_check_output):
         return 0
 
     with patch('sonic_installer.bootloader.sonie.run_command') as mock_cmd:
-        bootloader = sonie.SonieGrubBootloader()
+        bootloader = sonie.SonieGrubBootloader(allow_duplicate_versions=False)
         bootloader.get_installed_images = Mock(return_value=installed_images)
         bootloader._get_grub_env_var = Mock(side_effect=_get_grub_env_var)
 
@@ -145,7 +146,7 @@ def test_get_next_image_logic(bootcount, rollback, install, expected_image):
         }
         return vals.get(var)
 
-    bootloader = sonie.SonieGrubBootloader()
+    bootloader = sonie.SonieGrubBootloader(allow_duplicate_versions=False)
     bootloader.get_installed_images = Mock(return_value=installed_images)
     bootloader._get_grub_env_var = Mock(side_effect=_get_grub_env_var)
 
@@ -156,7 +157,7 @@ def test_install_image():
     image_path = 'sonic_image.bin'
 
     with patch('sonic_installer.bootloader.sonie.run_command') as mock_cmd:
-        bootloader = sonie.SonieGrubBootloader()
+        bootloader = sonie.SonieGrubBootloader(allow_duplicate_versions=False)
         bootloader._set_grub_env_var = Mock()
 
         bootloader.install_image(image_path)
@@ -181,25 +182,25 @@ def test_detect_false():
 
 def test_set_image_to_boot_value_error():
     # Attempting to set an image that is not installed
-    bootloader = sonie.SonieGrubBootloader()
+    bootloader = sonie.SonieGrubBootloader(allow_duplicate_versions=False)
     bootloader.get_installed_images = Mock(return_value=installed_images)
     assert bootloader._set_image_to_boot('NON_EXISTENT', True) is False
 
 def test_set_image_to_boot_runtime_error():
     # _set_grub_env_var raises SonicRuntimeException
-    bootloader = sonie.SonieGrubBootloader()
+    bootloader = sonie.SonieGrubBootloader(allow_duplicate_versions=False)
     bootloader.get_installed_images = Mock(return_value=installed_images)
     bootloader._set_grub_env_var = Mock(side_effect=SonicRuntimeException)
     assert bootloader._set_image_to_boot(installed_images[0], True) is False
 
 def test_get_next_image_runtime_error():
-    bootloader = sonie.SonieGrubBootloader()
+    bootloader = sonie.SonieGrubBootloader(allow_duplicate_versions=False)
     bootloader.get_installed_images = Mock(return_value=installed_images)
     bootloader._get_grub_env_var = Mock(side_effect=SonicRuntimeException)
     assert bootloader.get_next_image() is None
 
 def test_install_image_runtime_error():
-    bootloader = sonie.SonieGrubBootloader()
+    bootloader = sonie.SonieGrubBootloader(allow_duplicate_versions=False)
     bootloader._set_grub_env_var = Mock(side_effect=SonicRuntimeException("Test error"))
     with patch('sonic_installer.bootloader.sonie.run_command'):
         with patch('sonic_installer.bootloader.sonie.syslog.syslog') as mock_syslog:
@@ -207,7 +208,7 @@ def test_install_image_runtime_error():
             mock_syslog.assert_called_with(syslog_err, 'Failed to set environment variables: Test error')
 
 def test_install_image_exception():
-    bootloader = sonie.SonieGrubBootloader()
+    bootloader = sonie.SonieGrubBootloader(allow_duplicate_versions=False)
     bootloader._set_grub_env_var = Mock(side_effect=Exception("Unknown error"))
     with patch('sonic_installer.bootloader.sonie.run_command'):
         with patch('sonic_installer.bootloader.sonie.syslog.syslog') as mock_syslog:
@@ -215,7 +216,7 @@ def test_install_image_exception():
             mock_syslog.assert_called_with(syslog_err, 'Failed to update bootloader environment variables: Unknown error')
 
 def test_remove_image():
-    bootloader = sonie.SonieGrubBootloader()
+    bootloader = sonie.SonieGrubBootloader(allow_duplicate_versions=False)
     bootloader._set_grub_env_var = Mock()
     with patch('sonic_installer.bootloader.grub.GrubBootloader.remove_image') as mock_super_remove:
         bootloader.remove_image('dummy.bin')
@@ -227,7 +228,7 @@ def test_remove_image():
         ], any_order=True)
 
 def test_remove_image_runtime_error():
-    bootloader = sonie.SonieGrubBootloader()
+    bootloader = sonie.SonieGrubBootloader(allow_duplicate_versions=False)
     bootloader._set_grub_env_var = Mock(side_effect=SonicRuntimeException("Test error"))
     with patch('sonic_installer.bootloader.grub.GrubBootloader.remove_image'):
         with patch('sonic_installer.bootloader.sonie.syslog.syslog') as mock_syslog:
@@ -236,3 +237,8 @@ def test_remove_image_runtime_error():
 
 
     assert not sonie.SonieGrubBootloader.detect()
+
+def test_allow_duplicate_versions_raises():
+    with pytest.raises(UnsupportedBootloaderSetting):
+        sonie.SonieGrubBootloader(allow_duplicate_versions=True)
+

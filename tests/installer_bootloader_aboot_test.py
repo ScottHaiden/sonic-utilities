@@ -1,8 +1,10 @@
 import os
 from unittest.mock import Mock, patch, call
+import pytest
 
 # Import test module
 import sonic_installer.bootloader.aboot as aboot
+from sonic_installer.bootloader.bootloader import UnsupportedBootloaderSetting
 import tempfile
 import shutil
 
@@ -21,7 +23,7 @@ def test_swi_image_path():
     exp_image_path = f'flash:{aboot.IMAGE_DIR_PREFIX}expeliarmus-'\
                      f'{aboot.IMAGE_PREFIX}abcde/.sonic-boot.swi'
 
-    bootloader = aboot.AbootBootloader()
+    bootloader = aboot.AbootBootloader(allow_duplicate_versions=False)
 
     # Verify converted swi image path
     image_path = bootloader._swi_image_path(image_id)
@@ -30,7 +32,7 @@ def test_swi_image_path():
 
 @patch("sonic_installer.bootloader.aboot.re.search")
 def test_get_current_image(re_search_patch):
-    bootloader = aboot.AbootBootloader()
+    bootloader = aboot.AbootBootloader(allow_duplicate_versions=False)
 
     # Test convertion image dir to image name
     re_search_patch().group = Mock(return_value=image_dir)
@@ -40,14 +42,14 @@ def test_get_current_image(re_search_patch):
 @patch('sonic_installer.bootloader.aboot.os.listdir',
        Mock(return_value=image_dirs))
 def test_get_installed_images():
-    bootloader = aboot.AbootBootloader()
+    bootloader = aboot.AbootBootloader(allow_duplicate_versions=False)
 
     # Test convertion image dir to image name
     assert bootloader.get_installed_images() == [exp_image]
 
 
 def test_get_next_image():
-    bootloader = aboot.AbootBootloader()
+    bootloader = aboot.AbootBootloader(allow_duplicate_versions=False)
 
     # Test missing boot-config
     bootloader._boot_config_read()
@@ -81,14 +83,14 @@ def test_install_image():
         call(["/bin/sh", "/tmp/boot0"], env=env)
     ]
     with patch('sonic_installer.bootloader.aboot.run_command') as mock_cmd:
-        bootloader = aboot.AbootBootloader()
+        bootloader = aboot.AbootBootloader(allow_duplicate_versions=False)
         bootloader.install_image(image_path)
         mock_cmd.assert_has_calls(expected_calls)
 
 def test_set_fips_aboot():
     image = 'test-image'
     dirpath = tempfile.mkdtemp()
-    bootloader = aboot.AbootBootloader()
+    bootloader = aboot.AbootBootloader(allow_duplicate_versions=False)
     bootloader.get_image_path = Mock(return_value=dirpath)
 
     # The the default setting
@@ -107,7 +109,12 @@ def test_set_fips_aboot():
     shutil.rmtree(dirpath)
 
 def test_verify_image_sign():
-    bootloader = aboot.AbootBootloader()
+    bootloader = aboot.AbootBootloader(allow_duplicate_versions=False)
     is_supported = bootloader.is_secure_upgrade_image_verification_supported()
     assert not is_supported
     assert not bootloader.verify_image_sign(exp_image)
+
+def test_allow_duplicate_versions_raises():
+    with pytest.raises(UnsupportedBootloaderSetting):
+        aboot.AbootBootloader(allow_duplicate_versions=True)
+

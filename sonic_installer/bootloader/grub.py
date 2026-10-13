@@ -17,6 +17,7 @@ from ..common import (
     default_sigpipe,
 )
 from .onie import OnieInstallerBootloader
+from .bootloader import UnsupportedBootloaderSetting
 
 PLATFORMS_ASIC = "installer/platforms_asic"
 BOOT_PARAMETER_PREFIX_LINUX = "linux "
@@ -27,6 +28,11 @@ LEN_BOOT_PARAMETER_PREFIX_LINUXEFI = len(BOOT_PARAMETER_PREFIX_LINUXEFI)
 class GrubBootloader(OnieInstallerBootloader):
 
     NAME = 'grub'
+
+    def __init__(self, *, allow_duplicate_versions: bool):
+        super().__init__(allow_duplicate_versions=allow_duplicate_versions)
+        if allow_duplicate_versions:
+            raise UnsupportedBootloaderSetting(f"{self.NAME} does not support duplicate versions.")
 
     def get_installed_images(self):
         images = []

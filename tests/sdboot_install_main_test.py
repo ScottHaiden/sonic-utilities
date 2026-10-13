@@ -302,21 +302,32 @@ class MainTest(unittest.TestCase):
             umount.assert_not_called()
             mount.assert_not_called()
 
-    def test_get_new_id_empty_dir(self):
+    @mock.patch(
+        "sonic_sdboot_utils.sdboot_config.get_cur_boot", return_value=None
+    )
+    def test_get_new_id_empty_dir(self, gcb):
         with tempfile.TemporaryDirectory() as entries:
             self.assertEqual(
                 install_main._get_new_id(pathlib.Path(entries)),
                 ("sonic_a", _UINT64_MAX),
             )
+            gcb.assert_called_once_with(install_main._EFIVARS_PATH)
 
-    def test_get_new_id_nonexistent_dir(self):
+    @mock.patch(
+        "sonic_sdboot_utils.sdboot_config.get_cur_boot", return_value=None
+    )
+    def test_get_new_id_nonexistent_dir(self, gcb):
         with tempfile.TemporaryDirectory() as entries:
             self.assertEqual(
                 install_main._get_new_id(pathlib.Path(entries) / "nonexistent"),
                 ("sonic_a", _UINT64_MAX)
             )
+            gcb.assert_called_once_with(install_main._EFIVARS_PATH)
 
-    def test_get_new_id_one_conf_returns_other(self):
+    @mock.patch(
+        "sonic_sdboot_utils.sdboot_config.get_cur_boot", return_value=None
+    )
+    def test_get_new_id_one_conf_returns_other(self, _gcb):
         with tempfile.TemporaryDirectory() as entries:
             epath = pathlib.Path(entries)
             self.make_sdboot_conf(_UINT64_MAX).write_file(epath / "sonic_a.conf")
@@ -329,7 +340,10 @@ class MainTest(unittest.TestCase):
             self.make_sdboot_conf(0xFFFF).write_file(epath / "sonic_b.conf")
             self.assertEqual(install_main._get_new_id(epath), ("sonic_a", 0xFFFE))
 
-    def test_get_new_id_irrelevant_ignored(self):
+    @mock.patch(
+        "sonic_sdboot_utils.sdboot_config.get_cur_boot", return_value=None
+    )
+    def test_get_new_id_irrelevant_ignored(self, _gcb):
         with tempfile.TemporaryDirectory() as entries:
             epath = pathlib.Path(entries)
             self.make_sdboot_conf(0).write_file(epath / "sonic_c.conf")
@@ -340,7 +354,10 @@ class MainTest(unittest.TestCase):
                 install_main._get_new_id(epath), ("sonic_a", _UINT64_MAX)
             )
 
-    def test_get_new_id_return_highest_if_two(self):
+    @mock.patch(
+        "sonic_sdboot_utils.sdboot_config.get_cur_boot", return_value=None
+    )
+    def test_get_new_id_return_highest_if_two(self, _gcb):
         with tempfile.TemporaryDirectory() as entries:
             epath = pathlib.Path(entries)
             self.make_sdboot_conf(0x1000).write_file(epath / "sonic_a.conf")
@@ -357,6 +374,76 @@ class MainTest(unittest.TestCase):
             self.assertEqual(
                 install_main._get_new_id(epath),
                 ("sonic_a", 0xFFF),
+            )
+
+    @mock.patch("sonic_sdboot_utils.sdboot_config.get_cur_boot")
+    def test_get_new_id_from_cur_boot_blessed(self, gcb):
+        efivars = pathlib.Path("/some/efivars")
+        with tempfile.TemporaryDirectory() as entries:
+            epath = pathlib.Path(entries)
+            # Even though sonic_a has the higher sort key, if sonic_a is the current
+            # boot, _get_new_id must return sonic_b and sonic_a's sort_key - 1.
+            self.make_sdboot_conf(0x2000).write_file(epath / "sonic_a.conf")
+            self.make_sdboot_conf(0x1000).write_file(epath / "sonic_b.conf")
+            gcb.return_value = sdboot_config.SdbootEntry("sonic_a", None)
+
+            self.assertEqual(
+                install_main._get_new_id(epath, efivars_path=efivars),
+                ("sonic_b", 0x1FFF),
+            )
+            gcb.assert_called_once_with(efivars)
+
+        gcb.reset_mock()
+        with tempfile.TemporaryDirectory() as entries:
+            epath = pathlib.Path(entries)
+            # Conversely, if sonic_b is the current boot, return sonic_a and
+            # sonic_b's sort_key - 1.
+            self.make_sdboot_conf(0x1000).write_file(epath / "sonic_a.conf")
+            self.make_sdboot_conf(0x2000).write_file(epath / "sonic_b.conf")
+            gcb.return_value = sdboot_config.SdbootEntry("sonic_b", None)
+
+            self.assertEqual(
+                install_main._get_new_id(epath, efivars_path=efivars),
+                ("sonic_a", 0x1FFF),
+            )
+            gcb.assert_called_once_with(efivars)
+
+    @mock.patch("sonic_sdboot_utils.sdboot_config.get_cur_boot")
+    def test_get_new_id_from_cur_boot_bootcounted(self, gcb):
+        with tempfile.TemporaryDirectory() as entries:
+            epath = pathlib.Path(entries)
+            self.make_sdboot_conf(0x2000).write_file(epath / "sonic_a+1-0.conf")
+            self.make_sdboot_conf(0x1000).write_file(epath / "sonic_b+1-0.conf")
+            gcb.return_value = sdboot_config.SdbootEntry("sonic_a", (1, 0))
+
+            self.assertEqual(
+                install_main._get_new_id(epath),
+                ("sonic_b", 0x1FFF),
+            )
+
+        with tempfile.TemporaryDirectory() as entries:
+            epath = pathlib.Path(entries)
+            self.make_sdboot_conf(0x1000).write_file(epath / "sonic_a+1-0.conf")
+            self.make_sdboot_conf(0x2000).write_file(epath / "sonic_b+1-0.conf")
+            gcb.return_value = sdboot_config.SdbootEntry("sonic_b", (1, 0))
+
+            self.assertEqual(
+                install_main._get_new_id(epath),
+                ("sonic_a", 0x1FFF),
+            )
+
+    @mock.patch("sonic_sdboot_utils.sdboot_config.get_cur_boot")
+    def test_get_new_id_cur_boot_conf_missing_falls_back(self, gcb):
+        with tempfile.TemporaryDirectory() as entries:
+            epath = pathlib.Path(entries)
+            self.make_sdboot_conf(0x1000).write_file(epath / "sonic_a.conf")
+            self.make_sdboot_conf(0x2000).write_file(epath / "sonic_b.conf")
+            # Current boot entry config does not exist in loader_entries (e.g. SONiE).
+            gcb.return_value = sdboot_config.SdbootEntry("sonie", None)
+
+            self.assertEqual(
+                install_main._get_new_id(epath),
+                ("sonic_b", 0xFFF),
             )
 
     @mock.patch("os.getenv")

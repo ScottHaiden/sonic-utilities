@@ -20,8 +20,11 @@ except ModuleNotFoundError:
 _BOOT = pathlib.Path("/boot")
 _HOST = pathlib.Path("/host")
 
-_SONIC_IDS = {"sonic_a", "sonic_b"}
+_SONIC_A = "sonic_a"
+_SONIC_B = "sonic_b"
+_SONIC_IDS = {_SONIC_A, _SONIC_B}
 _UINT64_MAX = (1 << 64) - 1
+_EFIVARS_PATH = pathlib.Path("/sys/firmware/efi/efivars")
 
 
 class InstallError(RuntimeError):
@@ -92,7 +95,11 @@ def ensure_mountpoints_sonic(
     (host_boot / "loader/entries").mkdir(parents=True, exist_ok=True)
 
 
-def _get_new_id(loader_entries: pathlib.Path) -> tuple[str, int]:
+def _get_new_id(
+    loader_entries: pathlib.Path,
+    *,
+    efivars_path: pathlib.Path = _EFIVARS_PATH,
+) -> tuple[str, int]:
     """Scan the entries directory and find the appropriate ID and next sort key.
 
   - Search for a config named 'sonic_a' and 'sonic_b'.
@@ -100,7 +107,17 @@ def _get_new_id(loader_entries: pathlib.Path) -> tuple[str, int]:
   - If exactly one of the two exists, return the other.
   - If both exist, return whichever one currently has the higher sort-key.
   """
+    # If we can identify the current boot, return the 'other' and a sort key of 1
+    # less than ours. This should happen in sonic->sonic installs.
+    if (cur_boot := sdboot_config.get_cur_boot(efivars_path)) is not None:
+        conf_path = loader_entries / f"{cur_boot.to_stem()}.conf"
+        if conf_path.exists():
+            conf = sdboot_config.SdbootConfig.from_file(conf_path)
+            ret_id = _SONIC_B if cur_boot.identifier == _SONIC_A else _SONIC_A
+            return ret_id, conf.sort_key - 1
 
+    # Otherwise scan through /boot/loader/entries and find how many configs we
+    # have and decide based upon that.
     confs = sdboot_config.find_configs(loader_entries)
     confs = {
         sdboot_config.SdbootEntry.from_filename(key).identifier: val
@@ -198,6 +215,7 @@ def bootloader_menu_config(
     # TODO: put this as an argument instead.
     # var_log_size defaults to zero, unset.
     var_log_size = int(os.getenv("VAR_LOG_SIZE", "0"))
+
     def option_if(cond: bool, opt: str) -> list[str]:
         if not cond:
             return []

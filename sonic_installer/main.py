@@ -531,11 +531,15 @@ def sonic_installer():
               help='If system available memory is lower than threshold, setup SWAP memory',
               cls=clicommon.MutuallyExclusiveOption, mutually_exclusive=['skip_setup_swap'],
               callback=validate_positive_int)
+@click.option('--allow-duplicate-versions', is_flag=True, help='If true, allow installing the same version multiple times.')
 @click.argument('url')
 def install(url, force, skip_platform_check=False, skip_migration=False, skip_package_migration=False,
-            skip_setup_swap=False, swap_mem_size=None, total_mem_threshold=None, available_mem_threshold=None):
+            skip_setup_swap=False, swap_mem_size=None, total_mem_threshold=None, available_mem_threshold=None,
+            allow_duplicate_versions=False):
     """ Install image from local binary or URL"""
-    bootloader = get_bootloader()
+    bootloader = get_bootloader(
+        allow_duplicate_versions=allow_duplicate_versions,
+    )
 
     if url.startswith('http://') or url.startswith('https://'):
         echo_and_log('Downloading image...')
@@ -556,7 +560,8 @@ def install(url, force, skip_platform_check=False, skip_migration=False, skip_pa
         raise click.Abort()
 
     # Is this version already installed?
-    if binary_image_version in bootloader.get_installed_images():
+    already_installed = binary_image_version in bootloader.get_installed_images()
+    if already_installed and not allow_duplicate_versions:
         echo_and_log("Image {} is already installed. Setting it as default...".format(binary_image_version))
         if not bootloader.set_default_image(binary_image_version):
             echo_and_log('Error: Failed to set image as default', LOG_ERR)
@@ -660,12 +665,15 @@ def install(url, force, skip_platform_check=False, skip_migration=False, skip_pa
 
 # List installed images
 @sonic_installer.command('list')
-def list_command():
+@click.option('--allow-duplicate-versions', is_flag=True, help='If true, allow installing the same version multiple times.')
+def list_command(allow_duplicate_versions=False):
     """ Print installed images """
     def maybe(s: str | None) -> str:
         return "" if s is None else s
 
-    bootloader = get_bootloader()
+    bootloader = get_bootloader(
+        allow_duplicate_versions=allow_duplicate_versions,
+    )
     images = bootloader.get_installed_images()
     curimage = bootloader.get_current_image()
     nextimage = bootloader.get_next_image()
@@ -679,14 +687,17 @@ def list_command():
 
 # Set default image for boot
 @sonic_installer.command('set-default')
+@click.option('--allow-duplicate-versions', is_flag=True, help='If true, allow installing the same version multiple times.')
 @click.argument('image')
-def set_default(image):
+def set_default(image, allow_duplicate_versions=False):
     """ Choose image to boot from by default """
     # Warn the user if they are calling the deprecated version of the subcommand (with an underscore instead of a hyphen)
     if "set_default" in sys.argv:
         print_deprecation_warning("set_default", "set-default")
 
-    bootloader = get_bootloader()
+    bootloader = get_bootloader(
+        allow_duplicate_versions=allow_duplicate_versions,
+    )
     if not image or image not in bootloader.get_installed_images():
         echo_and_log('Error: Image does not exist', LOG_ERR)
         raise click.Abort()
@@ -695,14 +706,17 @@ def set_default(image):
 
 # Set image for next boot
 @sonic_installer.command('set-next-boot')
+@click.option('--allow-duplicate-versions', is_flag=True, help='If true, allow installing the same version multiple times.')
 @click.argument('image')
-def set_next_boot(image):
+def set_next_boot(image, allow_duplicate_versions=False):
     """ Choose image for next reboot (one time action) """
     # Warn the user if they are calling the deprecated version of the subcommand (with underscores instead of hyphens)
     if "set_next_boot" in sys.argv:
         print_deprecation_warning("set_next_boot", "set-next-boot")
 
-    bootloader = get_bootloader()
+    bootloader = get_bootloader(
+        allow_duplicate_versions=allow_duplicate_versions,
+    )
     if not image or image not in bootloader.get_installed_images():
         echo_and_log('Error: Image does not exist', LOG_ERR)
         sys.exit(1)
@@ -710,12 +724,15 @@ def set_next_boot(image):
 
 # Set fips for image
 @sonic_installer.command('set-fips')
+@click.option('--allow-duplicate-versions', is_flag=True, help='If true, allow installing the same version multiple times.')
 @click.argument('image', required=False)
 @click.option('--enable-fips/--disable-fips', is_flag=True, default=True,
               help="Enable or disable FIPS, the default value is to enable FIPS")
-def set_fips(image, enable_fips):
+def set_fips(image, enable_fips, allow_duplicate_versions=False):
     """ Set fips for the image """
-    bootloader = get_bootloader()
+    bootloader = get_bootloader(
+        allow_duplicate_versions=allow_duplicate_versions,
+    )
     if not image:
         image =  bootloader.get_next_image()
     if image not in bootloader.get_installed_images():
@@ -726,10 +743,13 @@ def set_fips(image, enable_fips):
 
 # Get fips for image
 @sonic_installer.command('get-fips')
+@click.option('--allow-duplicate-versions', is_flag=True, help='If true, allow installing the same version multiple times.')
 @click.argument('image', required=False)
-def get_fips(image):
+def get_fips(image, allow_duplicate_versions=False):
     """ Get the fips enabled or disabled status for the image """
-    bootloader = get_bootloader()
+    bootloader = get_bootloader(
+        allow_duplicate_versions=allow_duplicate_versions,
+    )
     if not image:
         image =  bootloader.get_next_image()
     if image not in bootloader.get_installed_images():
@@ -771,10 +791,13 @@ def prune_stale_db_certs(bootloader):
 @sonic_installer.command('remove')
 @click.option('-y', '--yes', is_flag=True, callback=abort_if_false,
               expose_value=False, prompt='Image will be removed, continue?')
+@click.option('--allow-duplicate-versions', is_flag=True, help='If true, allow installing the same version multiple times.')
 @click.argument('image')
-def remove(image):
+def remove(image, allow_duplicate_versions=False):
     """ Uninstall image """
-    bootloader = get_bootloader()
+    bootloader = get_bootloader(
+        allow_duplicate_versions=allow_duplicate_versions,
+    )
     images = bootloader.get_installed_images()
     current = bootloader.get_current_image()
     if image not in images:
@@ -791,14 +814,17 @@ def remove(image):
 
 # Retrieve version from binary image file and print to screen
 @sonic_installer.command('binary-version')
+@click.option('--allow-duplicate-versions', is_flag=True, help='If true, allow installing the same version multiple times.')
 @click.argument('binary_image_path')
-def binary_version(binary_image_path):
+def binary_version(binary_image_path, allow_duplicate_versions=False):
     """ Get version from local binary image file """
     # Warn the user if they are calling the deprecated version of the subcommand (with an underscore instead of a hyphen)
     if "binary_version" in sys.argv:
         print_deprecation_warning("binary_version", "binary-version")
 
-    bootloader = get_bootloader()
+    bootloader = get_bootloader(
+        allow_duplicate_versions=allow_duplicate_versions,
+    )
     version = bootloader.get_binary_image_version(binary_image_path)
     if not version:
         click.echo("Image file does not exist or is not a valid SONiC image file")
@@ -811,9 +837,12 @@ def binary_version(binary_image_path):
 @sonic_installer.command('cleanup')
 @click.option('-y', '--yes', is_flag=True, callback=abort_if_false,
               expose_value=False, prompt='Remove images which are not current and next, continue?')
-def cleanup():
+@click.option('--allow-duplicate-versions', is_flag=True, help='If true, allow installing the same version multiple times.')
+def cleanup(allow_duplicate_versions=False):
     """ Remove installed images which are not current and next """
-    bootloader = get_bootloader()
+    bootloader = get_bootloader(
+        allow_duplicate_versions=allow_duplicate_versions,
+    )
     images = bootloader.get_installed_images()
     curimage = bootloader.get_current_image()
     nextimage = bootloader.get_next_image()
@@ -1043,9 +1072,12 @@ def rollback_docker(container_name):
 
 # verify the next image
 @sonic_installer.command('verify-next-image')
-def verify_next_image():
+@click.option('--allow-duplicate-versions', is_flag=True, help='If true, allow installing the same version multiple times.')
+def verify_next_image(allow_duplicate_versions=False):
     """ Verify the next image for reboot"""
-    bootloader = get_bootloader()
+    bootloader = get_bootloader(
+        allow_duplicate_versions=allow_duplicate_versions,
+    )
     if not bootloader.verify_next_image():
         echo_and_log('Image verification failed', LOG_ERR)
         sys.exit(1)

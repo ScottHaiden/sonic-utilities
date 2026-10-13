@@ -16,6 +16,7 @@ from ..common import (
 )
 from ..exception import SonicRuntimeException
 from .grub import GrubBootloader
+from .bootloader import UnsupportedBootloaderSetting
 
 
 class SonieGrubBootloader(GrubBootloader):
@@ -24,6 +25,11 @@ class SonieGrubBootloader(GrubBootloader):
 
     # Location of the sonie environment file
     ENV_FILE = '/efi/sonie_env'
+
+    def __init__(self, *, allow_duplicate_versions: bool):
+        super().__init__(allow_duplicate_versions=allow_duplicate_versions)
+        if allow_duplicate_versions:
+            raise UnsupportedBootloaderSetting(f"{self.NAME} does not support duplicate versions.")
 
     def _get_grub_env_var(self, variable: str) -> Optional[int]:
         """Returns the value of the Grub environment variable.

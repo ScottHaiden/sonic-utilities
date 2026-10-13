@@ -41,13 +41,13 @@ class SystemdBootBootloader(Bootloader):
     DEFAULT_IMAGE_PATH = "/tmp/sonic-image.bin"
     BOOT_LOADER_ENTRIES = pathlib.Path("/boot/loader/entries")
 
-    _CAN_INSTALL_TWICE = False
+    def __init__(self, allow_duplicate_versions: bool):
+        super().__init__(allow_duplicate_versions=allow_duplicate_versions)
+
+        self._allow_duplicate_versions = allow_duplicate_versions
 
     def can_install_twice(self) -> bool:
-        bash_var = "CAN_INSTALL_TWICE"
-        if bash_var in os.environ:
-            return os.environ[bash_var].lower() in ("yes", "y", "1", "t", "true")
-        return self._CAN_INSTALL_TWICE
+        return self._allow_duplicate_versions
 
     def _entries(
         self

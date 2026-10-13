@@ -1,8 +1,10 @@
 import os
 from unittest.mock import Mock, patch, call
+import pytest
 
 # Import test module
 import sonic_installer.bootloader.uboot as uboot
+from sonic_installer.bootloader.bootloader import UnsupportedBootloaderSetting
 
 # Constants
 installed_images = [
@@ -24,7 +26,7 @@ def test_set_default_image(mock_run_cmd):
     image0, image1 = ['run sonic_image_1'], ['run sonic_image_2']
     expected_call0, expected_call1 = [call(subcmd + image0)], [call(subcmd + image1)]
 
-    bootloader = uboot.UbootBootloader()
+    bootloader = uboot.UbootBootloader(allow_duplicate_versions=False)
     bootloader.get_installed_images = Mock(return_value=installed_images)
     bootloader.set_default_image(installed_images[0])
     assert mock_run_cmd.call_args_list == expected_call0
@@ -39,7 +41,7 @@ def test_set_next_image(mock_run_cmd):
     image0, image1 = ['run sonic_image_1'], ['run sonic_image_2']
     expected_call0, expected_call1 = [call(subcmd + image0)], [call(subcmd + image1)]
 
-    bootloader = uboot.UbootBootloader()
+    bootloader = uboot.UbootBootloader(allow_duplicate_versions=False)
     bootloader.get_installed_images = Mock(return_value=installed_images)
     bootloader.set_next_image(installed_images[0])
     assert mock_run_cmd.call_args_list == expected_call0
@@ -53,7 +55,7 @@ def test_install_image(mock_run_cmd):
     image_path = ['sonic_image']
     expected_call = [call(['bash', image_path])]
 
-    bootloader = uboot.UbootBootloader()
+    bootloader = uboot.UbootBootloader(allow_duplicate_versions=False)
     bootloader.install_image(image_path)
     assert mock_run_cmd.call_args_list == expected_call
 
@@ -67,7 +69,7 @@ def test_remove_image(run_command_patch):
         f'{image_path_prefix}expeliarmus-abcde'
     ]
 
-    bootloader = uboot.UbootBootloader()
+    bootloader = uboot.UbootBootloader(allow_duplicate_versions=False)
     bootloader.get_installed_images = Mock(return_value=installed_images)
 
     # Verify rm command was executed with image path
@@ -102,11 +104,11 @@ def test_get_next_image(run_command_patch, popen_patch):
     run_command_patch.side_effect = mock_run_command
     popen_patch.return_value = MockProc()
 
-    bootloader = uboot.UbootBootloader()
+    bootloader = uboot.UbootBootloader(allow_duplicate_versions=False)
     bootloader.get_installed_images = Mock(return_value=installed_images)
 
     bootloader.set_default_image(installed_images[1])
-    
+
     # Verify get_next_image was executed with image path
     next_image=bootloader.get_next_image()
 
@@ -129,7 +131,7 @@ def test_set_fips_uboot(run_command_patch, popen_patch):
     popen_patch.return_value = MockProc()
 
     image = 'test-image'
-    bootloader = uboot.UbootBootloader()
+    bootloader = uboot.UbootBootloader(allow_duplicate_versions=False)
 
     # The the default setting
     assert not bootloader.get_fips(image)
@@ -143,8 +145,13 @@ def test_set_fips_uboot(run_command_patch, popen_patch):
     assert not bootloader.get_fips(image)
 
 def test_verify_image_sign():
-    bootloader = uboot.UbootBootloader()
+    bootloader = uboot.UbootBootloader(allow_duplicate_versions=False)
     image = 'test-image'
     is_supported = bootloader.is_secure_upgrade_image_verification_supported()
     assert not is_supported
     assert not bootloader.verify_image_sign(image)
+
+def test_allow_duplicate_versions_raises():
+    with pytest.raises(UnsupportedBootloaderSetting):
+        uboot.UbootBootloader(allow_duplicate_versions=True)
+

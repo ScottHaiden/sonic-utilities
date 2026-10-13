@@ -1,6 +1,8 @@
 import os
+import pytest
 
 # Import test module
+import sonic_installer.bootloader as bootloader_pkg
 import sonic_installer.bootloader.bootloader as bl
 
 
@@ -13,7 +15,7 @@ def test_get_image_path():
     path_prefix = os.path.join(bl.HOST_PATH, bl.IMAGE_DIR_PREFIX)
     exp_image_path = f'{path_prefix}expeliarmus-{bl.IMAGE_PREFIX}abcde'
 
-    bootloader = bl.Bootloader()
+    bootloader = bl.Bootloader(allow_duplicate_versions=False)
 
     # Test replacement image id with image path (direct match without ROOTFS check should fail now if we follow the strict logic)
     # Actually, the base class now prefers A/B slots, then direct version with ROOTFS, then fallback.
@@ -38,7 +40,7 @@ def test_get_image_path_ab_slots(mock_file, mock_isfile, mock_exists):
     mock_exists.side_effect = exists_side_effect
     mock_isfile.return_value = True
 
-    bootloader = bl.Bootloader()
+    bootloader = bl.Bootloader(allow_duplicate_versions=False)
     assert bootloader.get_image_path(image) == os.path.join(bl.HOST_PATH, 'image-A')
 
 @patch.multiple(bl.Bootloader, __abstractmethods__=set())
@@ -52,7 +54,7 @@ def test_get_image_path_direct_with_rootfs(mock_isfile, mock_exists):
     mock_exists.side_effect = lambda x: x == exp_path
     mock_isfile.side_effect = lambda x: x == os.path.join(exp_path, bl.ROOTFS_NAME)
 
-    bootloader = bl.Bootloader()
+    bootloader = bl.Bootloader(allow_duplicate_versions=False)
     assert bootloader.get_image_path(image) == exp_path
 
 @patch.multiple(bl.Bootloader, __abstractmethods__=set())
@@ -64,7 +66,7 @@ def test_get_image_path_fallback_to_b(mock_file, mock_isdir, mock_exists):
     image = 'SONiC-OS-any'
     mock_isdir.side_effect = lambda x: x == os.path.join(bl.HOST_PATH, 'image-B')
 
-    bootloader = bl.Bootloader()
+    bootloader = bl.Bootloader(allow_duplicate_versions=False)
     assert bootloader.get_image_path(image) == os.path.join(bl.HOST_PATH, 'image-B')
 
 @patch.multiple(bl.Bootloader, __abstractmethods__=set())
@@ -76,7 +78,7 @@ def test_get_image_path_fallback_to_a(mock_file, mock_isdir, mock_exists):
     image = 'SONiC-OS-any'
     mock_isdir.side_effect = lambda x: x == os.path.join(bl.HOST_PATH, 'image-A')
 
-    bootloader = bl.Bootloader()
+    bootloader = bl.Bootloader(allow_duplicate_versions=False)
     assert bootloader.get_image_path(image) == os.path.join(bl.HOST_PATH, 'image-A')
 
 @patch.multiple(bl.Bootloader, __abstractmethods__=set())
@@ -88,7 +90,7 @@ def test_get_image_path_fallback_default_a(mock_file, mock_isdir, mock_exists):
     image = 'SONiC-OS-any'
     mock_isdir.side_effect = lambda x: x == os.path.join(bl.HOST_PATH, 'image-A')
 
-    bootloader = bl.Bootloader()
+    bootloader = bl.Bootloader(allow_duplicate_versions=False)
     assert bootloader.get_image_path(image) == os.path.join(bl.HOST_PATH, 'image-A')
 
 @patch.multiple(bl.Bootloader, __abstractmethods__=set())
@@ -99,7 +101,7 @@ def test_get_image_path_exception_handling(mock_file, mock_isdir, mock_exists):
     # Case: exception during proc reading, should return default path construction
     image = 'SONiC-OS-some_version'
     exp_path = os.path.join(bl.HOST_PATH, bl.IMAGE_DIR_PREFIX) + 'some_version'
-    bootloader = bl.Bootloader()
+    bootloader = bl.Bootloader(allow_duplicate_versions=False)
     assert bootloader.get_image_path(image) == exp_path
 
 @patch.multiple(bl.Bootloader, __abstractmethods__=set())
@@ -127,7 +129,7 @@ def test_get_image_path_attribute_error(mock_file, mock_isfile, mock_exists, moc
     # Mock file content: raise OSError for /proc/cmdline
     mock_file.side_effect = [mock_file.return_value, OSError("File not found")]
 
-    bootloader = bl.Bootloader()
+    bootloader = bl.Bootloader(allow_duplicate_versions=False)
     # It should log error and continue to other slots or fallback
     # Since fallback_slot_path is NOT set and /proc/cmdline fails, it returns default path
     exp_path = os.path.join(bl.HOST_PATH, bl.IMAGE_DIR_PREFIX) + 'abcde'
@@ -135,6 +137,31 @@ def test_get_image_path_attribute_error(mock_file, mock_isfile, mock_exists, moc
 
 @patch.multiple(bl.Bootloader, __abstractmethods__=set())
 def test_can_install_twice():
-    bootloader = bl.Bootloader()
+    bootloader = bl.Bootloader(allow_duplicate_versions=False)
     assert bootloader.can_install_twice() is False
+
+def test_get_bootloader_supported():
+    with patch.object(bootloader_pkg.AbootBootloader, 'detect', return_value=False), \
+         patch.object(bootloader_pkg.UbootBootloader, 'detect', return_value=False), \
+         patch.object(bootloader_pkg.SonieGrubBootloader, 'detect', return_value=False), \
+         patch.object(bootloader_pkg.GrubBootloader, 'detect', return_value=False), \
+         patch.object(bootloader_pkg.SystemdBootBootloader, 'detect', return_value=True):
+        bootloader = bootloader_pkg.get_bootloader(allow_duplicate_versions=True)
+        assert isinstance(bootloader, bootloader_pkg.SystemdBootBootloader)
+        assert bootloader.can_install_twice() is True
+
+def test_get_bootloader_unsupported_setting_raises_system_exit():
+    with patch.object(bootloader_pkg.AbootBootloader, 'detect', return_value=True):
+        with pytest.raises(SystemExit, match="aboot does not support duplicate versions"):
+            bootloader_pkg.get_bootloader(allow_duplicate_versions=True)
+
+def test_get_bootloader_fallback_null():
+    with patch.object(bootloader_pkg.AbootBootloader, 'detect', return_value=False), \
+         patch.object(bootloader_pkg.UbootBootloader, 'detect', return_value=False), \
+         patch.object(bootloader_pkg.SonieGrubBootloader, 'detect', return_value=False), \
+         patch.object(bootloader_pkg.GrubBootloader, 'detect', return_value=False), \
+         patch.object(bootloader_pkg.SystemdBootBootloader, 'detect', return_value=False):
+        bootloader = bootloader_pkg.get_bootloader(allow_duplicate_versions=False)
+        assert isinstance(bootloader, bootloader_pkg.NullBootloader)
+
 

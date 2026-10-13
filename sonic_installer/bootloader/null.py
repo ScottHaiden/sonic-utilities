@@ -14,7 +14,10 @@ from ..common import (
     ROOTFS_NAME,
     run_command,
 )
-from .bootloader import Bootloader
+from .bootloader import (
+    Bootloader,
+    UnsupportedBootloaderSetting,
+)
 
 
 class NullBootloader(Bootloader):
@@ -24,6 +27,12 @@ class NullBootloader(Bootloader):
     """
 
     NAME = 'null'
+
+    def __init__(self, *, allow_duplicate_versions: bool):
+        super().__init__(allow_duplicate_versions=allow_duplicate_versions)
+
+        # ignore allow_duplicate_versions.
+        del allow_duplicate_versions
 
     def get_current_image(self):
         """Returns the name of the current image."""

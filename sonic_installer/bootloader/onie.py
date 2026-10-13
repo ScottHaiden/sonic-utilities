@@ -11,11 +11,19 @@ from ..common import (
    IMAGE_PREFIX,
    default_sigpipe,
 )
-from .bootloader import Bootloader
+from .bootloader import (
+    Bootloader,
+    UnsupportedBootloaderSetting,
+)
 
 class OnieInstallerBootloader(Bootloader): # pylint: disable=abstract-method
 
     DEFAULT_IMAGE_PATH = '/tmp/sonic_image'
+
+    def __init__(self, *, allow_duplicate_versions: bool):
+        super().__init__(allow_duplicate_versions=allow_duplicate_versions)
+        if allow_duplicate_versions:
+            raise UnsupportedBootloaderSetting(f"ONIE does not support duplicate versions.")
 
     def get_current_image(self):
         cmdline = open('/proc/cmdline', 'r')

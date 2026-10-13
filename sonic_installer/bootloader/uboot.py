@@ -17,10 +17,16 @@ from ..common import (
    run_command,
 )
 from .onie import OnieInstallerBootloader
+from .bootloader import UnsupportedBootloaderSetting
 
 class UbootBootloader(OnieInstallerBootloader):
 
     NAME = 'uboot'
+
+    def __init__(self, *, allow_duplicate_versions: bool):
+        super().__init__(allow_duplicate_versions=allow_duplicate_versions)
+        if allow_duplicate_versions:
+            raise UnsupportedBootloaderSetting(f"{self.NAME} does not support duplicate versions.")
 
     def get_installed_images(self):
         images = []

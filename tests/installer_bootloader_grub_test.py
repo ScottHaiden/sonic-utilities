@@ -1,9 +1,11 @@
 import os
 import shutil
 from unittest.mock import Mock, patch, call
+import pytest
 
 # Import test module
 import sonic_installer.bootloader.grub as grub
+from sonic_installer.bootloader.bootloader import UnsupportedBootloaderSetting
 
 installed_images = [
     f'{grub.IMAGE_PREFIX}expeliarmus-{grub.IMAGE_PREFIX}abcde',
@@ -28,7 +30,7 @@ def test_set_default_image():
     expected_call = [call(['grub-set-default', '--boot-directory=' + grub.HOST_PATH, str(installed_images.index(image))])]
 
     with patch("sonic_installer.bootloader.grub.run_command") as mock_cmd:
-        bootloader = grub.GrubBootloader()
+        bootloader = grub.GrubBootloader(allow_duplicate_versions=False)
         bootloader.get_installed_images = Mock(return_value=installed_images)
         bootloader.set_default_image(image)
         mock_cmd.assert_has_calls(expected_call)
@@ -38,7 +40,7 @@ def test_set_next_image():
     expected_call = [call(['grub-reboot', '--boot-directory=' + grub.HOST_PATH, str(installed_images.index(image))])]
 
     with patch("sonic_installer.bootloader.grub.run_command") as mock_cmd:
-        bootloader = grub.GrubBootloader()
+        bootloader = grub.GrubBootloader(allow_duplicate_versions=False)
         bootloader.get_installed_images = Mock(return_value=installed_images)
         bootloader.set_next_image(image)
         mock_cmd.assert_has_calls(expected_call)
@@ -50,7 +52,7 @@ def test_install_image():
         call(['grub-set-default', '--boot-directory=' + grub.HOST_PATH, '0'])
     ]
     with patch('sonic_installer.bootloader.grub.run_command') as mock_cmd:
-        bootloader = grub.GrubBootloader()
+        bootloader = grub.GrubBootloader(allow_duplicate_versions=False)
         bootloader.install_image(image_path)
         mock_cmd.assert_has_calls(expected_calls)
 
@@ -65,7 +67,7 @@ def test_remove_image(open_patch, run_command_patch, re_search_patch):
     exp_image_path = f'{image_path_prefix}expeliarmus-{grub.IMAGE_PREFIX}abcde'
     image = f'{grub.IMAGE_PREFIX}expeliarmus-{grub.IMAGE_PREFIX}abcde'
 
-    bootloader = grub.GrubBootloader()
+    bootloader = grub.GrubBootloader(allow_duplicate_versions=False)
 
     # Verify rm command was executed with image path
     bootloader.remove_image(image)
@@ -86,7 +88,7 @@ def test_set_fips_grub():
     shutil.copy(grub_config, tmp_grub_path)
 
     image = 'SONiC-OS-internal-202205.57377412-84a9a7f11b'
-    bootloader = grub.GrubBootloader()
+    bootloader = grub.GrubBootloader(allow_duplicate_versions=False)
 
     # The the default setting
     assert not bootloader.get_fips(image)
@@ -121,7 +123,7 @@ def test_set_fips_grub_efi():
     shutil.copy(grub_config, tmp_grub_config)
 
     image = 'SONiC-OS-internal-202205.57377412-84a9a7f11b'
-    bootloader = grub.GrubBootloader()
+    bootloader = grub.GrubBootloader(allow_duplicate_versions=False)
 
     # The the default setting
     assert not bootloader.get_fips(image)
@@ -137,9 +139,11 @@ def test_set_fips_grub_efi():
     # Cleanup the _tmp_host folder
     shutil.rmtree(tmp_host_path)
 
-def test_verify_image():
 
-    bootloader = grub.GrubBootloader()
+@patch('sonic_installer.bootloader.grub.subprocess.run')
+def test_verify_image(mock_run):
+    mock_run.returncode = 0
+    bootloader = grub.GrubBootloader(allow_duplicate_versions=False)
     image = f'{grub.IMAGE_PREFIX}expeliarmus-{grub.IMAGE_PREFIX}abcde'
     assert not bootloader.is_secure_upgrade_image_verification_supported()
     # command should fail
@@ -148,7 +152,7 @@ def test_verify_image():
 
 def test_enroll_image_secure_boot_keys_missing_script():
 
-    bootloader = grub.GrubBootloader()
+    bootloader = grub.GrubBootloader(allow_duplicate_versions=False)
     image = f'{grub.IMAGE_PREFIX}expeliarmus-{grub.IMAGE_PREFIX}abcde'
     with patch("sonic_installer.bootloader.grub.os.path.exists", return_value=False):
         # When the enrollment script is absent, the method reports failure without raising.
@@ -157,7 +161,7 @@ def test_enroll_image_secure_boot_keys_missing_script():
 
 def test_enroll_image_secure_boot_keys_runs_script():
 
-    bootloader = grub.GrubBootloader()
+    bootloader = grub.GrubBootloader(allow_duplicate_versions=False)
     image = f'{grub.IMAGE_PREFIX}expeliarmus-{grub.IMAGE_PREFIX}abcde'
     completed = Mock()
     completed.returncode = 0
@@ -167,3 +171,8 @@ def test_enroll_image_secure_boot_keys_runs_script():
         assert bootloader.enroll_image_secure_boot_keys(image)
         mock_run.assert_called_once_with(
             ['/usr/local/bin/secure_boot_enroll_db.sh', image], capture_output=True)
+
+
+def test_allow_duplicate_versions_raises():
+    with pytest.raises(UnsupportedBootloaderSetting):
+        grub.GrubBootloader(allow_duplicate_versions=True)

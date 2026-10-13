@@ -1,4 +1,8 @@
 
+from .bootloader import (
+    Bootloader,
+    UnsupportedBootloaderSetting,
+)
 from .bmc_uboot import BmcUbootBootloader
 from .aboot import AbootBootloader
 from .grub import GrubBootloader
@@ -18,8 +22,18 @@ BOOTLOADERS = [
     SystemdBootBootloader,
 ]
 
-def get_bootloader():
+def _instantiate_or_die(cls, *args, **kwargs) -> Bootloader:
+    try:
+        return cls(*args, **kwargs)
+    except UnsupportedBootloaderSetting as x:
+        raise SystemExit(f"{x}")
+
+def get_bootloader(*args, **kwargs):
+    """Detect the current bootloader and return an instance thereof.
+
+    Passes all arguments along to the bootloader's constructor.
+    """
     for bootloaderCls in BOOTLOADERS:
         if bootloaderCls.detect():
-            return bootloaderCls()
-    return NullBootloader()
+            return _instantiate_or_die(bootloaderCls, *args, **kwargs)
+    return _instantiate_or_die(NullBootloader, *args, **kwargs)
