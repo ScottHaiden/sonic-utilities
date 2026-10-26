@@ -243,6 +243,100 @@ def test_allow_duplicate_versions_flag(get_bootloader, flag, expected):
     result = runner.invoke(sonic_installer.commands["list"], flag)
     assert result.exit_code == 0
     get_bootloader.assert_called_once_with(allow_duplicate_versions=expected)
+@patch("sonic_installer.main.get_bootloader")
+def test_set_default_happy_path(get_bootloader):
+    """ This test covers the happy path of "sonic-installer set-default" command. """
+
+    image = "SONiC-OS-image_1"
+    mock_bootloader = Mock()
+    mock_bootloader.get_installed_images = Mock(return_value=[image])
+    mock_bootloader.set_default_image = Mock(return_value=True)
+    get_bootloader.return_value = mock_bootloader
+
+    runner = CliRunner()
+    result = runner.invoke(sonic_installer.commands["set-default"], [image])
+    assert result.exit_code == 0
+    mock_bootloader.set_default_image.assert_called_once_with(image)
+
+
+@patch("sonic_installer.main.get_bootloader")
+def test_set_default_image_does_not_exist(get_bootloader):
+    """ This test covers "sonic-installer set-default" when the image is not installed. """
+
+    image = "SONiC-OS-image_1"
+    mock_bootloader = Mock()
+    mock_bootloader.get_installed_images = Mock(return_value=[image])
+    get_bootloader.return_value = mock_bootloader
+
+    runner = CliRunner()
+    result = runner.invoke(sonic_installer.commands["set-default"], ["SONiC-OS-nonexistent"])
+    assert result.exit_code != 0
+    assert "Error: Image does not exist" in result.output
+    mock_bootloader.set_default_image.assert_not_called()
+
+
+@patch("sonic_installer.main.get_bootloader")
+def test_set_default_bootloader_failure(get_bootloader):
+    """ This test covers "sonic-installer set-default" when bootloader.set_default_image returns False. """
+
+    image = "SONiC-OS-image_1"
+    mock_bootloader = Mock()
+    mock_bootloader.get_installed_images = Mock(return_value=[image])
+    mock_bootloader.set_default_image = Mock(return_value=False)
+    get_bootloader.return_value = mock_bootloader
+
+    runner = CliRunner()
+    result = runner.invoke(sonic_installer.commands["set-default"], [image])
+    assert result.exit_code != 0
+    assert "Error: Failed to set image as default" in result.output
+
+
+@patch("sonic_installer.main.get_bootloader")
+def test_set_next_boot_happy_path(get_bootloader):
+    """ This test covers the happy path of "sonic-installer set-next-boot" command. """
+
+    image = "SONiC-OS-image_1"
+    mock_bootloader = Mock()
+    mock_bootloader.get_installed_images = Mock(return_value=[image])
+    mock_bootloader.set_next_image = Mock(return_value=True)
+    get_bootloader.return_value = mock_bootloader
+
+    runner = CliRunner()
+    result = runner.invoke(sonic_installer.commands["set-next-boot"], [image])
+    assert result.exit_code == 0
+    mock_bootloader.set_next_image.assert_called_once_with(image)
+
+
+@patch("sonic_installer.main.get_bootloader")
+def test_set_next_boot_image_does_not_exist(get_bootloader):
+    """ This test covers "sonic-installer set-next-boot" when the image is not installed. """
+
+    image = "SONiC-OS-image_1"
+    mock_bootloader = Mock()
+    mock_bootloader.get_installed_images = Mock(return_value=[image])
+    get_bootloader.return_value = mock_bootloader
+
+    runner = CliRunner()
+    result = runner.invoke(sonic_installer.commands["set-next-boot"], ["SONiC-OS-nonexistent"])
+    assert result.exit_code != 0
+    assert "Error: Image does not exist" in result.output
+    mock_bootloader.set_next_image.assert_not_called()
+
+
+@patch("sonic_installer.main.get_bootloader")
+def test_set_next_boot_bootloader_failure(get_bootloader):
+    """ This test covers "sonic-installer set-next-boot" when bootloader.set_next_image returns False. """
+
+    image = "SONiC-OS-image_1"
+    mock_bootloader = Mock()
+    mock_bootloader.get_installed_images = Mock(return_value=[image])
+    mock_bootloader.set_next_image = Mock(return_value=False)
+    get_bootloader.return_value = mock_bootloader
+
+    runner = CliRunner()
+    result = runner.invoke(sonic_installer.commands["set-next-boot"], [image])
+    assert result.exit_code != 0
+    assert "Error: Failed to set image for next boot" in result.output
 
 @patch("sonic_installer.common.subprocess.Popen")
 def test_runtime_exception(mock_popen):

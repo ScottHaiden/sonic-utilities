@@ -12,6 +12,26 @@ debian_name = 'Debian GNU/Linux'
 debian_version_path = '/etc/os-release'
 debian_sonic_version_path = '/etc/sonic/sonic_version.yml'
 
+partlabel_dir = '/dev/disk/by-partlabel'
+multipart_partlabels = (
+    'ROOT_A',
+    'LOGS_A',
+    'CONFIG_A',
+    'ROOT_B',
+    'LOGS_B',
+    'CONFIG_B',
+    'SHARED',
+)
+multipart_mountpoints = (
+    '/host',
+    '/etc/sonic',
+    '/var/log',
+    '/mnt/shared',
+    '/mnt/other_host',
+    '/mnt/other_config',
+    '/mnt/other_logs',
+)
+
 # Use a global to cache platform info, which does not change at runtime
 _platform = None
 
@@ -30,6 +50,17 @@ def _read_os_version_file(path):
         data = dict(reader)
         return data
 
+def _check_is_multipart():
+    has_partitions = all(
+        os.path.exists(os.path.join(partlabel_dir, label))
+        for label in multipart_partlabels
+    )
+    has_mounts = all(
+        os.path.ismount(mountpoint)
+        for mountpoint in multipart_mountpoints
+    )
+    return has_partitions and has_mounts
+
 def _read_platform_info():
     global _platform
     if _platform is not None:
@@ -40,6 +71,7 @@ def _read_platform_info():
         'asic_type': None,
         'is_switch_linux': False,
         'is_debian': False,
+        'is_multipart': False,
         'env_type': None,
     }
 
@@ -53,6 +85,7 @@ def _read_platform_info():
         os_name = debian_data.get('NAME')
         platform['os'] = os_name
         platform['is_debian'] = debian_name in os_name
+        platform['is_multipart'] = _check_is_multipart()
         if os.path.isfile(debian_sonic_version_path):
             sonic_version_data = _read_yaml_file(debian_sonic_version_path)
             platform['asic_type'] = sonic_version_data.get('asic_type')
@@ -82,6 +115,10 @@ def is_debian():
 def is_switch_linux():
     'Return True if Switch Linux is detected as the OS'
     return get_platform_info().get('is_switch_linux')
+
+def is_multipart():
+    'Return True if the platform uses the multipartition scheme'
+    return get_platform_info().get('is_multipart')
 
 def get_platform_asic():
     'Returns the switch ASIC type as a string'

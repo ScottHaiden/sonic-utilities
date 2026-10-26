@@ -701,7 +701,9 @@ def set_default(image, allow_duplicate_versions=None):
     if not image or image not in bootloader.get_installed_images():
         echo_and_log('Error: Image does not exist', LOG_ERR)
         raise click.Abort()
-    bootloader.set_default_image(image)
+    if not bootloader.set_default_image(image):
+        echo_and_log('Error: Failed to set image as default', LOG_ERR)
+        raise click.Abort()
 
 
 # Set image for next boot
@@ -720,7 +722,9 @@ def set_next_boot(image, allow_duplicate_versions=None):
     if not image or image not in bootloader.get_installed_images():
         echo_and_log('Error: Image does not exist', LOG_ERR)
         sys.exit(1)
-    bootloader.set_next_image(image)
+    if not bootloader.set_next_image(image):
+        echo_and_log('Error: Failed to set image for next boot', LOG_ERR)
+        sys.exit(1)
 
 # Set fips for image
 @sonic_installer.command('set-fips')
