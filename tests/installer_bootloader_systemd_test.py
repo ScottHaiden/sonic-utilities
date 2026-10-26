@@ -22,7 +22,7 @@ def create_sdboot_config(version: str, image_dir: str, root_uuid: str = "1"):
 
 
 @contextmanager
-def _subject(entries_dir=True, allow_duplicate_versions: bool = False):
+def _subject(entries_dir=True, allow_duplicate_versions: bool | None = False):
     result = systemd_boot.SystemdBootBootloader(
         allow_duplicate_versions=allow_duplicate_versions
     )
@@ -133,6 +133,9 @@ def test_can_install_twice():
     assert systemd_boot.SystemdBootBootloader(
         allow_duplicate_versions=True
     ).can_install_twice() is True
+    assert systemd_boot.SystemdBootBootloader(
+        allow_duplicate_versions=None
+    ).can_install_twice() is True
 
 
 @patch("sonic_sdboot_utils.sdboot_config.find_configs")
@@ -148,13 +151,16 @@ def test_get_installed_images(fc_mock):
         ]
 
 
+@pytest.mark.parametrize("allow_duplicate_versions", [True, None])
 @patch("sonic_sdboot_utils.sdboot_config.find_configs")
-def test_get_installed_images_allow_duplicate_versions(fc_mock):
+def test_get_installed_images_allow_duplicate_versions(
+    fc_mock, allow_duplicate_versions
+):
     fc_mock.return_value = {
         "sonic_a": create_sdboot_config("cool-version", "image-A"),
         "sonic_b": create_sdboot_config("cool-version", "image-B"),
     }
-    with _subject(allow_duplicate_versions=True) as bootloader:
+    with _subject(allow_duplicate_versions=allow_duplicate_versions) as bootloader:
         assert bootloader.get_installed_images() == [
                 "SONiC-OS-cool-version@sonic_a",
                 "SONiC-OS-cool-version@sonic_b",
@@ -180,12 +186,15 @@ def test_get_current_image(gcb_mock, fc_mock):
         assert bootloader.get_current_image() == "SONiC-OS-cool-version"
 
 
+@pytest.mark.parametrize("allow_duplicate_versions", [True, None])
 @patch("sonic_sdboot_utils.sdboot_config.find_configs")
 @patch("sonic_sdboot_utils.sdboot_config.get_cur_boot")
-def test_get_current_image_allow_duplicate_versions(gcb_mock, fc_mock):
+def test_get_current_image_allow_duplicate_versions(
+    gcb_mock, fc_mock, allow_duplicate_versions
+):
     gcb_mock.return_value = sdboot_config.SdbootEntry("sonic_a", None)
     fc_mock.return_value = {"sonic_a": create_sdboot_config("cool-version", "image-A")}
-    with _subject(allow_duplicate_versions=True) as bootloader:
+    with _subject(allow_duplicate_versions=allow_duplicate_versions) as bootloader:
         assert bootloader.get_current_image() == "SONiC-OS-cool-version@sonic_a"
 
 
@@ -210,6 +219,8 @@ def test_get_next_image_allow_duplicate_versions(oneshot_mock, fc_mock):
     with _subject(allow_duplicate_versions=False) as bootloader:
         assert bootloader.get_next_image() == "SONiC-OS-cool-version"
     with _subject(allow_duplicate_versions=True) as bootloader:
+        assert bootloader.get_next_image() == "SONiC-OS-cool-version@sonic_b"
+    with _subject(allow_duplicate_versions=None) as bootloader:
         assert bootloader.get_next_image() == "SONiC-OS-cool-version@sonic_b"
 
 

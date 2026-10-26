@@ -23,7 +23,7 @@ class UbootBootloader(OnieInstallerBootloader):
 
     NAME = 'uboot'
 
-    def __init__(self, *, allow_duplicate_versions: bool):
+    def __init__(self, *, allow_duplicate_versions: bool | None):
         super().__init__(allow_duplicate_versions=allow_duplicate_versions)
         if allow_duplicate_versions:
             raise UnsupportedBootloaderSetting(f"{self.NAME} does not support duplicate versions.")

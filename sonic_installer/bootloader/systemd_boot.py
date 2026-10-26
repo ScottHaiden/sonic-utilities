@@ -41,10 +41,14 @@ class SystemdBootBootloader(Bootloader):
     DEFAULT_IMAGE_PATH = "/tmp/sonic-image.bin"
     BOOT_LOADER_ENTRIES = pathlib.Path("/boot/loader/entries")
 
-    def __init__(self, allow_duplicate_versions: bool):
+    def __init__(self, allow_duplicate_versions: bool | None):
         super().__init__(allow_duplicate_versions=allow_duplicate_versions)
 
-        self._allow_duplicate_versions = allow_duplicate_versions
+        self._allow_duplicate_versions = (
+            allow_duplicate_versions
+            if allow_duplicate_versions is not None
+            else True
+        )
 
     def can_install_twice(self) -> bool:
         return self._allow_duplicate_versions

@@ -30,3 +30,8 @@ def test_verify_image_sign():
 def test_allow_duplicate_versions_raises():
     with pytest.raises(UnsupportedBootloaderSetting):
         onie.OnieInstallerBootloader(allow_duplicate_versions=True)
+
+@patch.multiple(onie.OnieInstallerBootloader, __abstractmethods__=set())
+def test_allow_duplicate_versions_default():
+    bootloader = onie.OnieInstallerBootloader(allow_duplicate_versions=None)
+    assert not bootloader.can_install_twice()

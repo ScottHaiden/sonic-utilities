@@ -98,6 +98,7 @@ def test_verify_image_sign():
     assert bootloader.verify_image_sign("dummy_path.bin") is True
 
 def test_allow_duplicate_versions():
-    bootloader = NullBootloader(allow_duplicate_versions=True)
-    assert bootloader.can_install_twice() is False
+    assert NullBootloader(allow_duplicate_versions=True).can_install_twice() is False
+    assert NullBootloader(allow_duplicate_versions=False).can_install_twice() is False
+    assert NullBootloader(allow_duplicate_versions=None).can_install_twice() is False
 

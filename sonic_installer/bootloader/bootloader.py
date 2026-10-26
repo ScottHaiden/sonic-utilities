@@ -27,7 +27,7 @@ class Bootloader(abc.ABC):
     DEFAULT_IMAGE_PATH = None
 
     @abc.abstractmethod
-    def __init__(self, *, allow_duplicate_versions: bool):
+    def __init__(self, *, allow_duplicate_versions: bool | None):
         """A noop constructor that nevertheless enforces an API.
 
         By requiring that all bootloader classes implement this constructor and
@@ -36,11 +36,12 @@ class Bootloader(abc.ABC):
         others.
 
         Args:
-          allow_duplicate_versions: bool.
+          allow_duplicate_versions: bool or None.
             If true, allow installing the same version of SONiC twice. If false,
             an attempt to install a version of sonic that is already installed
             will skip the install and instead simply set that version as the
-            default.
+            default. If None, use a default value for the flag depending on the
+            current bootloader.
 
         Raises:
           UnsupportedBootloaderSetting.

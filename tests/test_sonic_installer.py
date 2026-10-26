@@ -221,6 +221,29 @@ def test_set_fips(get_bootloader):
     result = runner.invoke(sonic_installer.commands["get-fips"], [next_image])
     assert "FIPS is enabled" in result.output
 
+
+@pytest.mark.parametrize(
+    "flag,expected",
+    [
+        ([], None),
+        (["--allow-duplicate-versions"], True),
+        (["--no-allow-duplicate-versions"], False),
+    ],
+)
+@patch("sonic_installer.main.get_bootloader")
+def test_allow_duplicate_versions_flag(get_bootloader, flag, expected):
+    """Tests --allow-duplicate-versions/--no-allow-duplicate-versions CLI flag handling."""
+    mock_bootloader = Mock()
+    mock_bootloader.get_installed_images = Mock(return_value=["SONiC-OS-1.0"])
+    mock_bootloader.get_current_image = Mock(return_value="SONiC-OS-1.0")
+    mock_bootloader.get_next_image = Mock(return_value="SONiC-OS-1.0")
+    get_bootloader.return_value = mock_bootloader
+
+    runner = CliRunner()
+    result = runner.invoke(sonic_installer.commands["list"], flag)
+    assert result.exit_code == 0
+    get_bootloader.assert_called_once_with(allow_duplicate_versions=expected)
+
 @patch("sonic_installer.common.subprocess.Popen")
 def test_runtime_exception(mock_popen):
     """ This test covers the "sonic-installer" exception handling. """

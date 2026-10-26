@@ -176,3 +176,8 @@ def test_enroll_image_secure_boot_keys_runs_script():
 def test_allow_duplicate_versions_raises():
     with pytest.raises(UnsupportedBootloaderSetting):
         grub.GrubBootloader(allow_duplicate_versions=True)
+
+
+def test_allow_duplicate_versions_default():
+    bootloader = grub.GrubBootloader(allow_duplicate_versions=None)
+    assert not bootloader.can_install_twice()

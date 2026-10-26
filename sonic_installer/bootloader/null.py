@@ -28,7 +28,7 @@ class NullBootloader(Bootloader):
 
     NAME = 'null'
 
-    def __init__(self, *, allow_duplicate_versions: bool):
+    def __init__(self, *, allow_duplicate_versions: bool | None):
         super().__init__(allow_duplicate_versions=allow_duplicate_versions)
 
         # ignore allow_duplicate_versions.

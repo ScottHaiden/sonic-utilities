@@ -118,3 +118,7 @@ def test_allow_duplicate_versions_raises():
     with pytest.raises(UnsupportedBootloaderSetting):
         aboot.AbootBootloader(allow_duplicate_versions=True)
 
+def test_allow_duplicate_versions_default():
+    bootloader = aboot.AbootBootloader(allow_duplicate_versions=None)
+    assert not bootloader.can_install_twice()
+
