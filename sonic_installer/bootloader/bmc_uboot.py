@@ -17,6 +17,7 @@ from ..common import (
    default_sigpipe,
    run_command,
 )
+from .bootloader import UnsupportedBootloaderSetting
 from .onie import OnieInstallerBootloader
 
 PLATFORMS_ASIC = "installer/platforms_asic"
@@ -121,7 +122,11 @@ class BmcUbootBootloader(OnieInstallerBootloader):
         self._fw_setenv('boot_once', self.SLOT_IMAGE_CMD[slot])
         return True
 
-    def install_image(self, image_path):
+    def install_image(self, image_path, target_slot: str | None = None):
+        if target_slot is not None:
+            raise UnsupportedBootloaderSetting(
+                f"target_slot is not supported by {self.NAME}"
+            )
         run_command(['bash', image_path])
         # Installer set boot_next to slot 1; clear any stale boot_once that would shadow it.
         self._fw_setenv('boot_once', '')

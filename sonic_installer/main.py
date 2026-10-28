@@ -531,11 +531,15 @@ def sonic_installer():
               help='If system available memory is lower than threshold, setup SWAP memory',
               cls=clicommon.MutuallyExclusiveOption, mutually_exclusive=['skip_setup_swap'],
               callback=validate_positive_int)
-@click.option('--allow-duplicate-versions/--no-allow-duplicate-versions', default=None, help='If true, allow installing the same version multiple times.')
+@click.option('--allow-duplicate-versions/--no-allow-duplicate-versions',
+              default=None,
+              help='If true, allow installing the same version multiple times.')
+@click.option('--target-slot', default=None, type=click.Choice(["A", "B"]),
+              help="If set, attempt to install into the specified slot.")
 @click.argument('url')
 def install(url, force, skip_platform_check=False, skip_migration=False, skip_package_migration=False,
             skip_setup_swap=False, swap_mem_size=None, total_mem_threshold=None, available_mem_threshold=None,
-            allow_duplicate_versions=None):
+            allow_duplicate_versions=None, target_slot=None):
     """ Install image from local binary or URL"""
     bootloader = get_bootloader(
         allow_duplicate_versions=allow_duplicate_versions,
@@ -624,19 +628,25 @@ def install(url, force, skip_platform_check=False, skip_migration=False, skip_pa
         with SWAPAllocator(not skip_setup_swap, effective_swap_mem_size,
                            effective_total_mem_threshold, available_mem_threshold):
             try:
-                bootloader.install_image(image_path)
+                bootloader.install_image(image_path, target_slot=target_slot)
             except SystemExit as e:
                 # When install image failed with exception, image is partial installed
                 # Fully installed image will update SONiC environment by update_sonic_environment
                 # For partial installed image, only need delete image folder
                 echo_and_log('Image install failed with exception: {}'.format(e))
                 echo_and_log('Delete partial installed image: {}'.format(binary_image_version))
-                new_image_dir = bootloader.get_image_path(binary_image_version)
+                new_image_dir = bootloader.get_image_path(
+                    binary_image_version,
+                    target_slot=target_slot,
+                )
                 shutil.rmtree(new_image_dir)
                 raise
 
         # Find the newly installed SONiC image directory.
-        new_image_dir = bootloader.get_image_path(binary_image_version)
+        new_image_dir = bootloader.get_image_path(
+                binary_image_version,
+                target_slot=target_slot,
+        )
 
         # Take a backup of current configuration
         if skip_migration:

@@ -1,6 +1,7 @@
 import pytest
 from unittest.mock import Mock, mock_open, patch
 
+from sonic_installer.bootloader.bootloader import UnsupportedBootloaderSetting
 from sonic_installer.bootloader.null import NullBootloader
 
 def test_get_current_image_success():
@@ -25,6 +26,12 @@ def test_install_image():
     with patch('sonic_installer.bootloader.null.run_command') as mock_run_command:
         bootloader.install_image('dummy_path.bin')
         mock_run_command.assert_called_once_with(['bash', 'dummy_path.bin'])
+
+
+def test_install_image_target_slot_unsupported():
+    bootloader = NullBootloader(allow_duplicate_versions=False)
+    with pytest.raises(UnsupportedBootloaderSetting):
+        bootloader.install_image('dummy_path.bin', target_slot="A")
 
 def test_get_binary_image_version():
     bootloader = NullBootloader(allow_duplicate_versions=False)

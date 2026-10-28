@@ -59,9 +59,13 @@ class NullBootloader(Bootloader):
         """Sets the next image to boot."""
         return True
 
-    def install_image(self, image_path):
+    def install_image(self, image_path, target_slot: str | None = None):
         """Installs the image."""
         click.echo("Null bootloader: installing image via bash...")
+        if target_slot is not None:
+            raise UnsupportedBootloaderSetting(
+                    f"target_slot is not supported by {self.NAME}"
+            )
         run_command(["bash", image_path])
 
     def remove_image(self, image):

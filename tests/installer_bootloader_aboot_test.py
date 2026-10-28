@@ -87,6 +87,12 @@ def test_install_image():
         bootloader.install_image(image_path)
         mock_cmd.assert_has_calls(expected_calls)
 
+
+def test_install_image_target_slot_unsupported():
+    bootloader = aboot.AbootBootloader(allow_duplicate_versions=False)
+    with pytest.raises(UnsupportedBootloaderSetting):
+        bootloader.install_image('sonic', target_slot="A")
+
 def test_set_fips_aboot():
     image = 'test-image'
     dirpath = tempfile.mkdtemp()

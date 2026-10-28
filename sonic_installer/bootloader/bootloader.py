@@ -79,7 +79,7 @@ class Bootloader(abc.ABC):
         raise NotImplementedError
 
     @abc.abstractmethod
-    def install_image(self, image_path):
+    def install_image(self, image_path, target_slot: str | None = None):
         """install new image"""
         raise NotImplementedError
 
@@ -141,8 +141,12 @@ class Bootloader(abc.ABC):
         return False
 
     @classmethod
-    def get_image_path(cls, image):
+    def get_image_path(cls, image, target_slot: str | None = None):
         """Returns the image path."""
+        if target_slot is not None:
+            raise UnsupportedBootloaderSetting(
+                f"target_slot is not supported for {cls.NAME}"
+            )
         # 1. Try to find the image by version in SONiC A/B slots
         slot_names = ["image-A", "image-B"]
         paths = [path.join(HOST_PATH, s) for s in slot_names]

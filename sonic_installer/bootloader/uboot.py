@@ -77,7 +77,11 @@ class UbootBootloader(OnieInstallerBootloader):
             run_command(['/usr/bin/fw_setenv', 'boot_once', "run sonic_image_2"])
         return True
 
-    def install_image(self, image_path):
+    def install_image(self, image_path, target_slot: str | None = None):
+        if target_slot is not None:
+            raise UnsupportedBootloaderSetting(
+                    f"target_slot is not supported by {self.NAME}"
+            )
         run_command(["bash", image_path])
 
     def remove_image(self, image):

@@ -145,6 +145,22 @@ def _get_new_id(
     )
 
 
+def _get_sort_key_for_slot(
+    target_identifier: str,
+    loader_entries: pathlib.Path,
+):
+    """Return the sort key we should use for the given identifier."""
+    configs_by_name = sdboot_config.find_configs(loader_entries)
+    configs_by_identifier = {
+        sdboot_config.SdbootEntry.from_filename(key).identifier: val
+        for key, val in configs_by_name.items()
+    }
+    other_conf_identifier = "sonic_b" if target_identifier == "sonic_a" else "sonic_a"
+    if (conf := configs_by_identifier.get(other_conf_identifier)) is not None:
+        return conf.sort_key - 1
+    return _UINT64_MAX
+
+
 def _install_boot_artifacts(
     dest: pathlib.Path,
     src: pathlib.Path,
@@ -318,6 +334,14 @@ def _parse_args(argv: list[str] | None = None) -> argparse.ArgumentParser:
         default="",
         help="Extra arguments to be passed to the kernel.",
     )
+    parser.add_argument(
+        "-s",
+        "--target-slot",
+        type=str,
+        choices=["A", "B"],
+        default=None,
+        help="If set, set the name of of the config into which to install.",
+    )
 
     return parser.parse_args(argv)
 
@@ -347,7 +371,11 @@ def main(args: argparse.Namespace | None = None) -> None:
     boot_loader_entries = host_boot / "loader/entries"
     boot_loader_entries.mkdir(parents=True, exist_ok=True)
 
-    new_id, sort_key = _get_new_id(host_boot / "loader/entries")
+    if (slot := args.target_slot) is None:
+        new_id, sort_key = _get_new_id(boot_loader_entries)
+    else:
+        new_id = "sonic_a" if slot == "A" else "sonic_b"
+        sort_key = _get_sort_key_for_slot(new_id, boot_loader_entries)
 
     artifacts_dir: pathlib.Path = host_boot_sonic / new_id
     if artifacts_dir.exists():

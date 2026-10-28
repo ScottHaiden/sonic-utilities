@@ -96,7 +96,8 @@ def test_install(
 
     assert result.exit_code != 0
     # Assert bootloader install API was called
-    mock_bootloader.install_image.assert_called_with(f"./{sonic_image_filename}")
+    mock_bootloader.install_image.assert_called_with(f"./{sonic_image_filename}", target_slot=None)
+    mock_bootloader.get_image_path.assert_called_with(new_image_version, target_slot=None)
     # Assert all below commands were called, so we ensure that
     #   1. update SONiC environment works
     #   2. package migration works
@@ -393,7 +394,7 @@ def test_install_failed(
     mock_bootloader.get_image_path = Mock(return_value=new_image_folder)
     mock_bootloader.verify_image_sign = Mock(return_value=True)
 
-    def mock_install_image(arg):
+    def mock_install_image(arg, **kwargs):
         sys.exit(1)
 
     mock_bootloader.install_image = mock_install_image
@@ -426,7 +427,7 @@ def setup_swap_install_mocks(fs, get_bootloader):
     mock_bootloader.get_installed_images = Mock(return_value=["image_1"])
     mock_bootloader.get_image_path = Mock(return_value=new_image_folder)
     mock_bootloader.verify_image_sign = Mock(return_value=True)
-    mock_bootloader.install_image = Mock(side_effect=lambda arg: sys.exit(1))
+    mock_bootloader.install_image = Mock(side_effect=lambda arg, **kwargs: sys.exit(1))
     get_bootloader.return_value = mock_bootloader
 
     return sonic_image_filename
@@ -606,3 +607,38 @@ def test_rejected_removal_does_not_prune(image):
     assert result.exit_code != 0
     bootloader.remove_image.assert_not_called()
     prune.assert_not_called()
+
+
+@pytest.mark.parametrize("slot", ["A", "B"])
+@patch("sonic_installer.main.check_image_install_free_disk_space", return_value=True)
+@patch("sonic_installer.main.SWAPAllocator")
+@patch("sonic_installer.main.get_bootloader")
+@patch("sonic_installer.main.run_command")
+def test_install_target_slot(run_command, get_bootloader, swap, _, slot, fs):
+    """Tests that --target-slot is passed to install_image and get_image_path."""
+    sonic_image_filename = "sonic.bin"
+    new_image_version = "image_2"
+    new_image_folder = f"/images/{new_image_version}"
+
+    fs.create_file(sonic_image_filename)
+
+    mock_bootloader = Mock()
+    mock_bootloader.get_binary_image_version = Mock(return_value=new_image_version)
+    mock_bootloader.get_installed_images = Mock(return_value=[])
+    mock_bootloader.get_image_path = Mock(return_value=new_image_folder)
+    mock_bootloader.verify_image_sign = Mock(return_value=True)
+    mock_bootloader.supports_package_migration = Mock(return_value=False)
+    get_bootloader.return_value = mock_bootloader
+
+    runner = CliRunner()
+    result = runner.invoke(
+        sonic_installer.commands["install"],
+        [sonic_image_filename, "-y", "--skip_migration", f"--target-slot={slot}"],
+    )
+    assert result.exit_code == 0
+    mock_bootloader.install_image.assert_called_once_with(
+        f"./{sonic_image_filename}", target_slot=slot
+    )
+    mock_bootloader.get_image_path.assert_called_once_with(
+        new_image_version, target_slot=slot
+    )

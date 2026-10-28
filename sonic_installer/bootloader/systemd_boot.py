@@ -197,9 +197,12 @@ class SystemdBootBootloader(Bootloader):
         boot_control_main.set_next_boot(parsed_entry, True)
         return True
 
-    def install_image(self, image_path):
+    def install_image(self, image_path, target_slot: str | None = None):
         """install new image"""
-        run_command(["bash", image_path])
+        env = os.environ.copy()
+        if target_slot is not None:
+            env["TARGET_SLOT"] = target_slot
+        run_command(["bash", image_path], env=env)
 
     def remove_image(self, image):
         """remove existing image"""
@@ -314,16 +317,20 @@ class SystemdBootBootloader(Bootloader):
         # TODO Consider asserting that, in_sonie, hostinfo.label is ROOT_A
         return _devinfo(host)
 
-    @property
-    def _target_site(self) -> str:
+    def _target_site(self, target_slot: str | None = None) -> str:
         """The site (A or B) for (de)installation, i.e. not the current one"""
+        # if target slot is passed, look it up directly
+        if (slot := {"A": "sonic_a", "B": "sonic_b"}.get(target_slot)) is not None:
+            return slot
+    
+        # Otherwise try to figure it out from the current boot...
         if cur_boot := self._current_boot():
             return "sonic_b" if cur_boot.identifier == "sonic_a" else "sonic_a"
 
-        # We're in SONiE and SONIE always installs to site A
+        # We're in SONiE and SONIE defaults to installing to site A
         return "sonic_a"
 
-    def get_image_path(self, image) -> pathlib.Path | None:
+    def get_image_path(self, image, target_slot: str | None = None) -> pathlib.Path | None:
         """Returns the image path."""
 
         try:
@@ -333,7 +340,8 @@ class SystemdBootBootloader(Bootloader):
             if not conf_id and self.can_install_twice():
                 # If conf_id is not given, prefer the target site, as get_image_path
                 # is apparently used to find the newly installed image
-                image = self._make_image_name(version, self._target_site)
+                target_site = self._target_site(target_slot)
+                image = self._make_image_name(version, target_site)
                 _, conf = self._config_by_image(image)
 
         if conf:

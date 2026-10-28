@@ -180,8 +180,12 @@ class SonieGrubBootloader(GrubBootloader):
         """Sets the next image to boot."""
         return self._set_image_to_boot(image, False)
 
-    def install_image(self, image_path):
+    def install_image(self, image_path, target_slot: str | None = None):
         """Install new image."""
+        if target_slot is not None:
+            raise UnsupportedBootloaderSetting(
+                    f"target_slot is not supported for {self.NAME}"
+            )
         run_command(['bash', image_path])
 
         try:

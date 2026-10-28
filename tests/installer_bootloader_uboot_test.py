@@ -59,6 +59,12 @@ def test_install_image(mock_run_cmd):
     bootloader.install_image(image_path)
     assert mock_run_cmd.call_args_list == expected_call
 
+
+def test_install_image_target_slot_unsupported():
+    bootloader = uboot.UbootBootloader(allow_duplicate_versions=False)
+    with pytest.raises(UnsupportedBootloaderSetting):
+        bootloader.install_image(['sonic_image'], target_slot="A")
+
 @patch("sonic_installer.bootloader.uboot.subprocess.call", Mock())
 @patch("sonic_installer.bootloader.uboot.run_command")
 def test_remove_image(run_command_patch):

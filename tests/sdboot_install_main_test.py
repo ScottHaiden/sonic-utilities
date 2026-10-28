@@ -446,6 +446,58 @@ class MainTest(unittest.TestCase):
                 ("sonic_b", 0xFFF),
             )
 
+    def test_get_sort_key_for_slot_a_empty_dir(self):
+        with tempfile.TemporaryDirectory() as entries:
+            epath = pathlib.Path(entries)
+            self.assertEqual(
+                install_main._get_sort_key_for_slot("sonic_a", epath),
+                _UINT64_MAX,
+            )
+
+    def test_get_sort_key_for_slot_b_empty_dir(self):
+        with tempfile.TemporaryDirectory() as entries:
+            epath = pathlib.Path(entries)
+            self.assertEqual(
+                install_main._get_sort_key_for_slot("sonic_b", epath),
+                _UINT64_MAX,
+            )
+
+    def test_get_sort_key_for_slot_a_when_only_a_exists(self):
+        with tempfile.TemporaryDirectory() as entries:
+            epath = pathlib.Path(entries)
+            self.make_sdboot_conf(0x2000).write_file(epath / "sonic_a+1-0.conf")
+            self.assertEqual(
+                install_main._get_sort_key_for_slot("sonic_a", epath),
+                _UINT64_MAX,
+            )
+
+    def test_get_sort_key_for_slot_b_when_a_exists(self):
+        with tempfile.TemporaryDirectory() as entries:
+            epath = pathlib.Path(entries)
+            self.make_sdboot_conf(0x2000).write_file(epath / "sonic_a+1-0.conf")
+            self.assertEqual(
+                install_main._get_sort_key_for_slot("sonic_b", epath),
+                0x1FFF,
+            )
+
+    def test_get_sort_key_for_slot_a_when_b_exists(self):
+        with tempfile.TemporaryDirectory() as entries:
+            epath = pathlib.Path(entries)
+            self.make_sdboot_conf(0x1000).write_file(epath / "sonic_b+1-0.conf")
+            self.assertEqual(
+                install_main._get_sort_key_for_slot("sonic_a", epath),
+                0xFFF,
+            )
+
+    def test_get_sort_key_for_slot_b_when_only_b_exists(self):
+        with tempfile.TemporaryDirectory() as entries:
+            epath = pathlib.Path(entries)
+            self.make_sdboot_conf(0x1000).write_file(epath / "sonic_b+1-0.conf")
+            self.assertEqual(
+                install_main._get_sort_key_for_slot("sonic_b", epath),
+                _UINT64_MAX,
+            )
+
     @mock.patch("os.getenv")
     def test_bootloader_menu_config_happy_path(self, getenv):
         self.maxDiff = None
@@ -878,6 +930,7 @@ class MainTest(unittest.TestCase):
                 loop_squash_file=pathlib.Path("image-sonic/fs.squashfs"),
                 demo_dev=pathlib.Path("/dev/sda3"),
                 extra_kernel_args="quiet splash",
+                target_slot=None,
             )
 
             install_main.main(args)
@@ -946,6 +999,7 @@ class MainTest(unittest.TestCase):
                 loop_squash_file=pathlib.Path("image-sonie/fs.squashfs"),
                 demo_dev=pathlib.Path("/dev/sda4"),
                 extra_kernel_args="",
+                target_slot=None,
             )
 
             install_main.main(args)
@@ -964,6 +1018,138 @@ class MainTest(unittest.TestCase):
                 sort_key=200,
                 extra_kernel_args=[],
                 image_name="image-sonie",
+            )
+
+    @mock.patch("sonic_sdboot_utils.install_main.bootloader_menu_config")
+    @mock.patch("sonic_sdboot_utils.install_main._install_boot_artifacts")
+    @mock.patch("sonic_sdboot_utils.install_main._get_sort_key_for_slot")
+    @mock.patch("sonic_sdboot_utils.install_main._get_new_id")
+    @mock.patch("sonic_sdboot_utils.install_main.ensure_mountpoints_sonie")
+    @mock.patch("sonic_sdboot_utils.utils.get_dev_uuid")
+    @mock.patch("sonic_sdboot_utils.utils.detect_install_environment")
+    def test_main_with_target_slot_a(
+        self,
+        mock_detect_env,
+        mock_get_dev_uuid,
+        mock_ensure_sonie,
+        mock_get_new_id,
+        mock_get_sort_key,
+        mock_install_artifacts,
+        mock_menu_config,
+    ):
+        mock_detect_env.return_value = utils.InstallEnvironment.SONIE
+        mock_get_dev_uuid.return_value = "dummy-uuid-789"
+        mock_get_sort_key.return_value = 300
+
+        with tempfile.TemporaryDirectory() as temp_dir:
+            tpath = pathlib.Path(temp_dir)
+            host_dir = tpath / "host"
+            boot_dir = tpath / "boot"
+            demo_dir = tpath / "demo"
+
+            host_boot = host_dir / "boot"
+            artifacts_dir = host_boot / "SONIC" / "sonic_a"
+
+            mock_install_artifacts.return_value = (
+                artifacts_dir / "vmlinuz-2.0",
+                artifacts_dir / "initrd-2.0",
+            )
+
+            args = argparse.Namespace(
+                boot_dir=boot_dir,
+                host_dir=host_dir,
+                demo_dir=demo_dir,
+                image_name="image-A",
+                image_version="202311.1",
+                loop_squash_file=pathlib.Path("image-A/fs.squashfs"),
+                demo_dev=pathlib.Path("/dev/sda3"),
+                extra_kernel_args="",
+                target_slot="A",
+            )
+
+            install_main.main(args)
+
+            mock_get_new_id.assert_not_called()
+            mock_get_sort_key.assert_called_once_with(
+                "sonic_a", host_boot / "loader/entries"
+            )
+            mock_menu_config.assert_called_once_with(
+                linux=pathlib.Path("SONIC/sonic_a/vmlinuz-2.0"),
+                version="202311.1",
+                initrd=pathlib.Path("SONIC/sonic_a/initrd-2.0"),
+                root_arg="UUID=dummy-uuid-789",
+                fs_squashfs=pathlib.Path("image-A/fs.squashfs"),
+                boot_path=host_boot,
+                conf_id="sonic_a",
+                sort_key=300,
+                extra_kernel_args=[],
+                image_name="image-A",
+            )
+
+    @mock.patch("sonic_sdboot_utils.install_main.bootloader_menu_config")
+    @mock.patch("sonic_sdboot_utils.install_main._install_boot_artifacts")
+    @mock.patch("sonic_sdboot_utils.install_main._get_sort_key_for_slot")
+    @mock.patch("sonic_sdboot_utils.install_main._get_new_id")
+    @mock.patch("sonic_sdboot_utils.install_main.ensure_mountpoints_sonie")
+    @mock.patch("sonic_sdboot_utils.utils.get_dev_uuid")
+    @mock.patch("sonic_sdboot_utils.utils.detect_install_environment")
+    def test_main_with_target_slot_b(
+        self,
+        mock_detect_env,
+        mock_get_dev_uuid,
+        mock_ensure_sonie,
+        mock_get_new_id,
+        mock_get_sort_key,
+        mock_install_artifacts,
+        mock_menu_config,
+    ):
+        mock_detect_env.return_value = utils.InstallEnvironment.SONIE
+        mock_get_dev_uuid.return_value = "dummy-uuid-789"
+        mock_get_sort_key.return_value = 300
+
+        with tempfile.TemporaryDirectory() as temp_dir:
+            tpath = pathlib.Path(temp_dir)
+            host_dir = tpath / "host"
+            boot_dir = tpath / "boot"
+            demo_dir = tpath / "demo"
+
+            host_boot = host_dir / "boot"
+            artifacts_dir = host_boot / "SONIC" / "sonic_b"
+
+            mock_install_artifacts.return_value = (
+                artifacts_dir / "vmlinuz-2.0",
+                artifacts_dir / "initrd-2.0",
+            )
+
+            args = argparse.Namespace(
+                boot_dir=boot_dir,
+                host_dir=host_dir,
+                demo_dir=demo_dir,
+                image_name="image-B",
+                image_version="202311.1",
+                loop_squash_file=pathlib.Path("image-B/fs.squashfs"),
+                demo_dev=pathlib.Path("/dev/sda4"),
+                extra_kernel_args="",
+                target_slot="B",
+            )
+
+            install_main.main(args)
+
+            mock_get_new_id.assert_not_called()
+            mock_get_sort_key.assert_called_once_with(
+                "sonic_b", host_boot / "loader/entries"
+            )
+            mock_menu_config.assert_called_once_with(
+                linux=pathlib.Path("SONIC/sonic_b/vmlinuz-2.0"),
+                version="202311.1",
+                initrd=pathlib.Path("SONIC/sonic_b/initrd-2.0"),
+                root_arg="UUID=dummy-uuid-789",
+                fs_squashfs=pathlib.Path("image-B/fs.squashfs"),
+                boot_path=host_boot,
+                conf_id="sonic_b",
+                sort_key=300,
+                extra_kernel_args=[],
+                image_name="image-B",
             )
 
 

@@ -172,6 +172,12 @@ def test_install_image():
             call('rollback_env', '0')
         ], any_order=True)
 
+
+def test_install_image_target_slot_unsupported():
+    bootloader = sonie.SonieGrubBootloader(allow_duplicate_versions=False)
+    with pytest.raises(UnsupportedBootloaderSetting):
+        bootloader.install_image('sonic_image.bin', target_slot="A")
+
 def test_detect_true():
     with patch('os.path.exists', return_value=True):
         assert sonie.SonieGrubBootloader.detect() is True

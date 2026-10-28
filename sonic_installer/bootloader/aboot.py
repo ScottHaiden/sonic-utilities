@@ -138,7 +138,11 @@ class AbootBootloader(Bootloader):
         self._boot_config_set(SWI=image_path)
         return True
 
-    def install_image(self, image_path):
+    def install_image(self, image_path, target_slot: str | None = None):
+        if target_slot is not None:
+            raise UnsupportedBootloaderSetting(
+                    f"target_slot is not supported for {self.NAME}"
+            )
         run_command(["/usr/bin/unzip", "-od", "/tmp", image_path, "boot0"])
         env = os.environ.copy()
         env.update({

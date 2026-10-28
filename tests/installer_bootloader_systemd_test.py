@@ -126,6 +126,47 @@ def test_get_image_path_on_other_root_same_version(gcb_mock, fc_mock, _):
         )
 
 
+@pytest.mark.parametrize(
+    "target_slot,expected_path",
+    [
+        ("A", pathlib.Path("/host/image-A")),
+        ("B", pathlib.Path("/mnt/other_host/image-B")),
+    ],
+)
+@patch("pathlib.Path.is_mount", return_value=True)  # for /mnt/other_host
+@patch("sonic_sdboot_utils.sdboot_config.find_configs")
+@patch("sonic_sdboot_utils.sdboot_config.get_cur_boot", return_value=None)
+def test_get_image_path_same_version_with_target_slot(
+    _gcb_mock, fc_mock, _, target_slot, expected_path
+):
+    fc_mock.return_value = {
+        "sonic_a": create_sdboot_config("cool-version", "image-A"),
+        "sonic_b": create_sdboot_config("cool-version", "image-B", root_uuid="2"),
+    }
+    with _subject(allow_duplicate_versions=True) as bootloader:
+        assert (
+            bootloader.get_image_path("SONiC-OS-cool-version", target_slot=target_slot)
+            == expected_path
+        )
+
+
+@patch("sonic_installer.bootloader.systemd_boot.run_command")
+def test_install_image_no_target_slot(run_cmd_mock):
+    bootloader = systemd_boot.SystemdBootBootloader(allow_duplicate_versions=True)
+    bootloader.install_image("/tmp/sonic.bin")
+    assert run_cmd_mock.call_args[0][0] == ["bash", "/tmp/sonic.bin"]
+    assert "TARGET_SLOT" not in run_cmd_mock.call_args[1]["env"]
+
+
+@pytest.mark.parametrize("target_slot", ["A", "B"])
+@patch("sonic_installer.bootloader.systemd_boot.run_command")
+def test_install_image_with_target_slot(run_cmd_mock, target_slot):
+    bootloader = systemd_boot.SystemdBootBootloader(allow_duplicate_versions=True)
+    bootloader.install_image("/tmp/sonic.bin", target_slot=target_slot)
+    assert run_cmd_mock.call_args[0][0] == ["bash", "/tmp/sonic.bin"]
+    assert run_cmd_mock.call_args[1]["env"]["TARGET_SLOT"] == target_slot
+
+
 def test_can_install_twice():
     assert systemd_boot.SystemdBootBootloader(
         allow_duplicate_versions=False

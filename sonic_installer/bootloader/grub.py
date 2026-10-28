@@ -73,7 +73,11 @@ class GrubBootloader(OnieInstallerBootloader):
         run_command(command)
         return True
 
-    def install_image(self, image_path):
+    def install_image(self, image_path, target_slot: str | None = None):
+        if target_slot is not None:
+            raise UnsupportedBootloaderSetting(
+                    f"target_slot is not supported for {self.NAME}"
+            )
         run_command(["bash", image_path])
         run_command(['grub-set-default', '--boot-directory=' + HOST_PATH, '0'])
 

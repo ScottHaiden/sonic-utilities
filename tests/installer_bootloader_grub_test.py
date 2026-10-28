@@ -57,6 +57,11 @@ def test_install_image():
         mock_cmd.assert_has_calls(expected_calls)
 
 
+def test_install_image_target_slot_unsupported():
+    bootloader = grub.GrubBootloader(allow_duplicate_versions=False)
+    with pytest.raises(UnsupportedBootloaderSetting):
+        bootloader.install_image('sonic', target_slot="A")
+
 @patch("sonic_installer.bootloader.grub.subprocess.call", Mock())
 @patch("sonic_installer.bootloader.grub.open")
 @patch("sonic_installer.bootloader.grub.run_command")

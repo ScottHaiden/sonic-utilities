@@ -25,6 +25,13 @@ def test_get_image_path():
         # 1. No A/B slots, no direct match -> returns default path
         assert bootloader.get_image_path(image) == exp_image_path
 
+
+@patch.multiple(bl.Bootloader, __abstractmethods__=set())
+def test_get_image_path_target_slot_unsupported():
+    bootloader = bl.Bootloader(allow_duplicate_versions=False)
+    with pytest.raises(bl.UnsupportedBootloaderSetting):
+        bootloader.get_image_path('SONiC-OS-abcde', target_slot="A")
+
 @patch.multiple(bl.Bootloader, __abstractmethods__=set())
 @patch('sonic_installer.bootloader.bootloader.path.exists')
 @patch('sonic_installer.bootloader.bootloader.path.isfile')
