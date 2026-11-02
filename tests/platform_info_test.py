@@ -145,7 +145,6 @@ class TestPlatformInfo(unittest.TestCase):
         # Mock logging to prevent console output during tests and allow assertions
         self.mock_logger_error = mock.patch.object(platform_info.logger, 'error').start()
         self.mock_exists = mock.patch('platform_info.os.path.exists', return_value=False).start()
-        self.mock_ismount = mock.patch('platform_info.os.path.ismount', return_value=False).start()
         self.addCleanup(mock.patch.stopall)
 
         self.mock_open_files = mock.mock_open()
@@ -338,7 +337,6 @@ class TestPlatformInfo(unittest.TestCase):
             '/mnt/other_host', '/mnt/other_config', '/mnt/other_logs',
         }
         self.mock_exists.side_effect = lambda p: p in expected_partlabels
-        self.mock_ismount.side_effect = lambda p: p in expected_mounts
 
         platform_info_dict = platform_info.get_platform_info()
         self.assertTrue(platform_info_dict['is_multipart'])
@@ -359,29 +357,11 @@ class TestPlatformInfo(unittest.TestCase):
             '/mnt/other_host', '/mnt/other_config', '/mnt/other_logs',
         }
         self.mock_exists.side_effect = lambda p: p in incomplete_partlabels
-        self.mock_ismount.side_effect = lambda p: p in expected_mounts
 
         platform_info_dict = platform_info.get_platform_info()
         self.assertFalse(platform_info_dict['is_multipart'])
         self.assertFalse(platform_info.is_multipart())
 
-
-    @mock.patch('platform_info.os.path.isfile')
-    @mock.patch('builtins.open', new_callable=mock.mock_open)
-    def test_is_multipart_missing_mountpoint(self, mock_file_open, mock_isfile):
-        mock_file_open.side_effect = partial(mock_open_with_files, files=sonic_files)
-        mock_isfile.side_effect = partial(mock_is_file_with_files, files=sonic_files)
-        expected_partlabels = {
-            os.path.join('/dev/disk/by-partlabel', label)
-            for label in ('ROOT_A', 'LOGS_A', 'CONFIG_A', 'ROOT_B', 'LOGS_B', 'CONFIG_B', 'SHARED')
-        }
-        incomplete_mounts = {'/host', '/etc/sonic', '/var/log'}
-        self.mock_exists.side_effect = lambda p: p in expected_partlabels
-        self.mock_ismount.side_effect = lambda p: p in incomplete_mounts
-
-        platform_info_dict = platform_info.get_platform_info()
-        self.assertFalse(platform_info_dict['is_multipart'])
-        self.assertFalse(platform_info.is_multipart())
 
 if __name__ == '__main__':
     unittest.main(verbosity=2)

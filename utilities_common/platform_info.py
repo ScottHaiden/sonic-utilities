@@ -22,15 +22,6 @@ multipart_partlabels = (
     'CONFIG_B',
     'SHARED',
 )
-multipart_mountpoints = (
-    '/host',
-    '/etc/sonic',
-    '/var/log',
-    '/mnt/shared',
-    '/mnt/other_host',
-    '/mnt/other_config',
-    '/mnt/other_logs',
-)
 
 # Use a global to cache platform info, which does not change at runtime
 _platform = None
@@ -51,15 +42,10 @@ def _read_os_version_file(path):
         return data
 
 def _check_is_multipart():
-    has_partitions = all(
+    return all(
         os.path.exists(os.path.join(partlabel_dir, label))
         for label in multipart_partlabels
     )
-    has_mounts = all(
-        os.path.ismount(mountpoint)
-        for mountpoint in multipart_mountpoints
-    )
-    return has_partitions and has_mounts
 
 def _read_platform_info():
     global _platform
