@@ -221,24 +221,39 @@ class SystemdBootBootloader(Bootloader):
         else:
             print(f"Not removing image directory {image_path}: It doesn't exist.")
 
+    def _get_binary_re_matches(
+        self,
+        image_path: str,
+        pattern: re.Pattern,
+    ) -> Iterable[re.Match]:
+        if not path.isfile(image_path):
+            return
+        with open(image_path, "rb") as f:
+            for line in f:
+                if match := pattern.fullmatch(line.rstrip(b"\r\n")):
+                    yield match
+
     def get_binary_image_version(self, image_path):
         """Returns the version of the binary image."""
         if not path.isfile(image_path):
             return None
 
         version_re = re.compile(b'^image_version="(.*)"$')
-        with open(image_path, "rb") as f:
-            # Break out of looping upon the first decode or re error.
+        for match in self._get_binary_re_matches(image_path, version_re):
             try:
-                for line in f:
-                    match = version_re.match(line)
-                    if match:
-                        return IMAGE_PREFIX + match.group(1).rstrip().decode("utf-8")
+                version = match.group(1).rstrip().decode("utf-8")
             except (UnicodeDecodeError, TypeError):
                 # Ignore errors since the image contains binary data.
-                pass
+                continue
+            return f"{IMAGE_PREFIX}{version}"
 
         return None
+
+    def binary_image_supports_slotwise_install(self, image_path) -> bool:
+        """Check if the installer claims it supports slotwise install."""
+        supported_re = re.compile(b"^slotwise_install=supported$")
+        # If we find any matches of this regex in the file, it is supported.
+        return any(self._get_binary_re_matches(image_path, supported_re))
 
     def verify_image_platform(self, image_path):
         """Verify image is of the same platform as the running platform"""

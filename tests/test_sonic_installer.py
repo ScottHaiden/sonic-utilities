@@ -642,3 +642,42 @@ def test_install_target_slot(run_command, get_bootloader, swap, _, slot, fs):
     mock_bootloader.get_image_path.assert_called_once_with(
         new_image_version, target_slot=slot
     )
+
+
+@patch("sonic_installer.main.get_bootloader")
+def test_supports_slotwise_install_true(get_bootloader):
+    """Tests "sonic-installer supports-slotwise-install" when supported."""
+    mock_bootloader = Mock()
+    mock_bootloader.binary_image_supports_slotwise_install = Mock(return_value=True)
+    get_bootloader.return_value = mock_bootloader
+
+    runner = CliRunner()
+    result = runner.invoke(
+        sonic_installer.commands["supports-slotwise-install"],
+        ["sonic.bin"],
+    )
+    assert result.exit_code == 0
+    assert "sonic.bin supports slotwise install" in result.output
+    mock_bootloader.binary_image_supports_slotwise_install.assert_called_once_with(
+        "sonic.bin"
+    )
+
+
+@patch("sonic_installer.main.get_bootloader")
+def test_supports_slotwise_install_false(get_bootloader):
+    """Tests "sonic-installer supports-slotwise-install" when not supported."""
+    mock_bootloader = Mock()
+    mock_bootloader.binary_image_supports_slotwise_install = Mock(return_value=False)
+    get_bootloader.return_value = mock_bootloader
+
+    runner = CliRunner()
+    result = runner.invoke(
+        sonic_installer.commands["supports-slotwise-install"],
+        ["sonic.bin"],
+    )
+    assert result.exit_code == 1
+    assert "sonic.bin does not support slotwise install" in result.output
+    mock_bootloader.binary_image_supports_slotwise_install.assert_called_once_with(
+        "sonic.bin"
+    )
+

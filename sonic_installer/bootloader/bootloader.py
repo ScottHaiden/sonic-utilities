@@ -93,6 +93,12 @@ class Bootloader(abc.ABC):
         """returns the version of the image"""
         raise NotImplementedError
 
+    def binary_image_supports_slotwise_install(self, image_path) -> bool:
+        """Returns whether slotwise install is supported for an image.
+
+        By default, slotwise install is not supported."""
+        return False
+
     @abc.abstractmethod
     def verify_image_platform(self, image_path):
         """Verify image is of the same platform as the running platform"""

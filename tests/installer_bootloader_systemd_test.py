@@ -2,7 +2,7 @@ from contextlib import contextmanager
 import pathlib
 import subprocess
 import tempfile
-from unittest.mock import Mock, patch
+from unittest.mock import Mock, mock_open, patch
 
 import pytest
 from sonic_installer.bootloader import systemd_boot
@@ -443,4 +443,81 @@ def test_hostinfo_in_sonie_mounts_root_a(
     assert bootloader._hostinfo == expected
     mount_mock.assert_called_once_with("ROOT_A", "/host")
     devinfo_mock.assert_called_once_with(pathlib.Path("/host"))
+
+
+def test_get_binary_image_version_not_a_file():
+    bootloader = systemd_boot.SystemdBootBootloader(allow_duplicate_versions=True)
+    with patch("sonic_installer.bootloader.systemd_boot.path.isfile", return_value=False):
+        assert bootloader.get_binary_image_version("dummy_path.bin") is None
+
+
+def test_get_binary_image_version_success():
+    bootloader = systemd_boot.SystemdBootBootloader(allow_duplicate_versions=True)
+    with patch("sonic_installer.bootloader.systemd_boot.path.isfile", return_value=True):
+        with patch(
+            "builtins.open",
+            mock_open(read_data=b'#!/bin/sh\nimage_version="202311"\n\xff\xfe\n'),
+        ):
+            assert (
+                bootloader.get_binary_image_version("dummy_path.bin")
+                == "SONiC-OS-202311"
+            )
+
+
+def test_get_binary_image_version_decode_error():
+    bootloader = systemd_boot.SystemdBootBootloader(allow_duplicate_versions=True)
+    with patch("sonic_installer.bootloader.systemd_boot.path.isfile", return_value=True):
+        with patch("builtins.open", mock_open(read_data=b'image_version="\xff"\n')):
+            assert bootloader.get_binary_image_version("dummy_path.bin") is None
+
+
+def test_get_binary_image_version_decode_error_then_valid():
+    bootloader = systemd_boot.SystemdBootBootloader(allow_duplicate_versions=True)
+    with patch("sonic_installer.bootloader.systemd_boot.path.isfile", return_value=True):
+        with patch(
+            "builtins.open",
+            mock_open(read_data=b'image_version="\xff"\nimage_version="202311"\n'),
+        ):
+            assert (
+                bootloader.get_binary_image_version("dummy_path.bin")
+                == "SONiC-OS-202311"
+            )
+
+
+def test_binary_image_supports_slotwise_install_true():
+    bootloader = systemd_boot.SystemdBootBootloader(allow_duplicate_versions=True)
+    with patch("sonic_installer.bootloader.systemd_boot.path.isfile", return_value=True):
+        with patch(
+            "builtins.open",
+            mock_open(
+                read_data=b'#!/bin/sh\nimage_version="202311"\nslotwise_install=supported\n\xff\n'
+            ),
+        ):
+            assert (
+                bootloader.binary_image_supports_slotwise_install("dummy_path.bin")
+                is True
+            )
+
+
+def test_binary_image_supports_slotwise_install_false():
+    bootloader = systemd_boot.SystemdBootBootloader(allow_duplicate_versions=True)
+    with patch("sonic_installer.bootloader.systemd_boot.path.isfile", return_value=True):
+        with patch(
+            "builtins.open",
+            mock_open(read_data=b'#!/bin/sh\nimage_version="202311"\n\xff\n'),
+        ):
+            assert (
+                bootloader.binary_image_supports_slotwise_install("dummy_path.bin")
+                is False
+            )
+
+
+def test_binary_image_supports_slotwise_install_not_a_file():
+    bootloader = systemd_boot.SystemdBootBootloader(allow_duplicate_versions=True)
+    with patch("sonic_installer.bootloader.systemd_boot.path.isfile", return_value=False):
+        assert (
+            bootloader.binary_image_supports_slotwise_install("dummy_path.bin")
+            is False
+        )
+
 

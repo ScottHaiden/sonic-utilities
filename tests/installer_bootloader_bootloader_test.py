@@ -147,6 +147,11 @@ def test_can_install_twice():
     assert bl.Bootloader(allow_duplicate_versions=False).can_install_twice() is False
     assert bl.Bootloader(allow_duplicate_versions=None).can_install_twice() is False
 
+@patch.multiple(bl.Bootloader, __abstractmethods__=set())
+def test_binary_image_supports_slotwise_install():
+    bootloader = bl.Bootloader(allow_duplicate_versions=False)
+    assert bootloader.binary_image_supports_slotwise_install('dummy_path.bin') is False
+
 def test_get_bootloader_supported():
     with patch.object(bootloader_pkg.AbootBootloader, 'detect', return_value=False), \
          patch.object(bootloader_pkg.UbootBootloader, 'detect', return_value=False), \

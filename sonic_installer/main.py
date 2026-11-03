@@ -846,6 +846,22 @@ def binary_version(binary_image_path, allow_duplicate_versions=None):
     else:
         click.echo(version)
 
+@sonic_installer.command('supports-slotwise-install')
+@click.option('--allow-duplicate-versions/--no-allow-duplicate-versions', default=None, help='If true, allow installing the same version multiple times.')
+@click.argument('binary_image_path')
+def supports_slotwise_install(binary_image_path, allow_duplicate_versions=None):
+    """ Check whether the binary image file supportts slotwise install """
+    bootloader = get_bootloader(
+        allow_duplicate_versions=allow_duplicate_versions,
+    )
+    supports_slotwise_install = bootloader.binary_image_supports_slotwise_install(
+        binary_image_path
+    )
+    if supports_slotwise_install:
+        click.echo(f"{binary_image_path} supports slotwise install")
+    else:
+        click.echo(f"{binary_image_path} does not support slotwise install")
+        sys.exit(1)
 
 # Remove installed images which are not current and next
 @sonic_installer.command('cleanup')
