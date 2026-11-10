@@ -55,7 +55,7 @@ class BootAssessmentTest(unittest.TestCase):
                     dry_run=False,
                 )
             )
-            rb.assert_called_once_with(td / "sonic_a.conf", dry_run=False)
+            rb.assert_not_called()
 
     @mock.patch("sonic_sdboot_utils.sdboot_config.get_cur_boot")
     @mock.patch("sonic_sdboot_utils.sdboot_config.reset_bootcount")
@@ -64,9 +64,9 @@ class BootAssessmentTest(unittest.TestCase):
         rb: mock.MagicMock,
         gcb: mock.MagicMock,
     ):
-        # Get current boot should return 'sonic_a'; there will only exist a
-        # bootcounted version. It should be reset.
-        gcb.side_effect = [sdboot_config.SdbootEntry("sonic_a", None)]
+        # Get current boot should return a bootcounted 'sonic_a'; there will only
+        # exist a bootcounted version on disk. It should be reset.
+        gcb.side_effect = [sdboot_config.SdbootEntry("sonic_a", (0, 1))]
         with self.tempdir() as td:
             self.make_sdboot_conf((1 << 64) - 1).write_file(td / "sonic_a+0-1.conf")
             boot_control_main.main(
@@ -82,18 +82,84 @@ class BootAssessmentTest(unittest.TestCase):
 
     @mock.patch("sonic_sdboot_utils.sdboot_config.get_cur_boot")
     @mock.patch("sonic_sdboot_utils.sdboot_config.reset_bootcount")
+    def test_main_reset_bootcount_sonie_counted_uki(
+        self,
+        rb: mock.MagicMock,
+        gcb: mock.MagicMock,
+    ):
+        gcb.side_effect = [sdboot_config.SdbootEntry("sonie", (0, 1))]
+        with self.tempdir() as td:
+            (td / "sonie+0-1.conf").write_text(
+                "title SONIE\nsort-key 0\nlinux /sonie-broadcom.efi\n"
+            )
+            boot_control_main.main(
+                argparse.Namespace(
+                    include_bootcount_in_oneshot=True,
+                    efivars_path=_DEV_NULL,
+                    action="reset-bootcount",
+                    boot_loader_entries_dir=td,
+                    dry_run=False,
+                )
+            )
+            rb.assert_called_once_with(td / "sonie+0-1.conf", dry_run=False)
+
+    @mock.patch("sonic_sdboot_utils.sdboot_config.get_cur_boot")
+    @mock.patch("sonic_sdboot_utils.sdboot_config.reset_bootcount")
+    def test_main_reset_bootcount_golden_sonie_noop(
+        self,
+        rb: mock.MagicMock,
+        gcb: mock.MagicMock,
+    ):
+        gcb.side_effect = [sdboot_config.SdbootEntry("00-golden-sonie", None)]
+        with self.tempdir() as td:
+            boot_control_main.main(
+                argparse.Namespace(
+                    include_bootcount_in_oneshot=True,
+                    efivars_path=_DEV_NULL,
+                    action="reset-bootcount",
+                    boot_loader_entries_dir=td,
+                    dry_run=False,
+                )
+            )
+            rb.assert_not_called()
+
+    @mock.patch("sonic_sdboot_utils.sdboot_config.get_cur_boot")
+    @mock.patch("sonic_sdboot_utils.sdboot_config.reset_bootcount")
+    def test_main_reset_bootcount_cur_boot_none(
+        self,
+        rb: mock.MagicMock,
+        gcb: mock.MagicMock,
+    ):
+        gcb.side_effect = [None]
+        with self.tempdir() as td:
+            with self.assertRaisesRegex(
+                SystemExit, re.escape("Could not determine current boot entry.")
+            ):
+                boot_control_main.main(
+                    argparse.Namespace(
+                        include_bootcount_in_oneshot=True,
+                        efivars_path=_DEV_NULL,
+                        action="reset-bootcount",
+                        boot_loader_entries_dir=td,
+                        dry_run=False,
+                    )
+                )
+            rb.assert_not_called()
+
+    @mock.patch("sonic_sdboot_utils.sdboot_config.get_cur_boot")
+    @mock.patch("sonic_sdboot_utils.sdboot_config.reset_bootcount")
     def test_main_reset_bootcount_one_missing_config(
         self,
         rb: mock.MagicMock,
         gcb: mock.MagicMock,
     ):
-        # Get current boot should return 'sonic_b'; there will only exist a sonic_a.
-        # it should crash.
-        gcb.side_effect = [sdboot_config.SdbootEntry("sonic_b", None)]
+        # Get current boot should return 'sonic_b+0-1'; there will only exist a
+        # sonic_a. It should crash.
+        gcb.side_effect = [sdboot_config.SdbootEntry("sonic_b", (0, 1))]
         with self.tempdir() as td:
             self.make_sdboot_conf((1 << 64) - 1).write_file(td / "sonic_a+0-1.conf")
             with self.assertRaisesRegex(
-                SystemExit, re.escape("Found no matching confs for sonic_b.conf")
+                SystemExit, re.escape("Found no matching confs for sonic_b+0-1.conf")
             ):
                 boot_control_main.main(
                     argparse.Namespace(
@@ -113,10 +179,10 @@ class BootAssessmentTest(unittest.TestCase):
         rb: mock.MagicMock,
         gcb: mock.MagicMock,
     ):
-        gcb.side_effect = [sdboot_config.SdbootEntry("sonic_a", None)]
+        gcb.side_effect = [sdboot_config.SdbootEntry("sonic_a", (0, 1))]
         with self.tempdir() as td:
             with self.assertRaisesRegex(
-                SystemExit, re.escape("Found no matching confs for sonic_a.conf")
+                SystemExit, re.escape("Found no matching confs for sonic_a+0-1.conf")
             ):
                 boot_control_main.main(
                     argparse.Namespace(
@@ -136,16 +202,16 @@ class BootAssessmentTest(unittest.TestCase):
         rb: mock.MagicMock,
         gcb: mock.MagicMock,
     ):
-        # Get current boot should return 'sonic_a'; there should only exist a
-        # bootcounted version. It should be reset.
-        gcb.side_effect = [sdboot_config.SdbootEntry("sonic_a", None)]
+        # Get current boot should return 'sonic_a+0-1'; if two matching configs
+        # exist on disk, it should crash.
+        gcb.side_effect = [sdboot_config.SdbootEntry("sonic_a", (0, 1))]
         with self.tempdir() as td:
             self.make_sdboot_conf((1 << 64) - 1).write_file(td / "sonic_a.conf")
             self.make_sdboot_conf((1 << 64) - 1).write_file(td / "sonic_a+0-1.conf")
             with self.assertRaisesRegex(
                 SystemExit,
                 re.escape(
-                    "Found 2 matching confs for sonic_a: sonic_a.conf,"
+                    "Found 2 matching confs for sonic_a+0-1: sonic_a.conf,"
                     " sonic_a+0-1.conf"
                 ),
             ):

@@ -565,6 +565,23 @@ class SdbootConfigTest(unittest.TestCase):
             self.assertIsNone(sdboot_config.get_cur_boot(td))
             re.assert_called_with("LoaderEntrySelected", efivars_path=td)
 
+    def test_sdboot_config_uki(self):
+        """Test that a UKI config (such as sonie+1-0.conf) parses properly."""
+        with self.tempdir() as td:
+            conf_path = td / "sonie+1-0.conf"
+            conf_path.write_text(
+                "title SONIE\nsort-key 0\nlinux /sonie-broadcom.efi\n"
+            )
+            confs = sdboot_config.find_configs(td)
+            self.assertIn("sonie+1-0.conf", confs)
+            cfg = confs["sonie+1-0.conf"]
+            self.assertEqual(cfg.title, "SONIE")
+            self.assertEqual(cfg.sort_key, 0)
+            self.assertEqual(cfg.linux, pathlib.Path("sonie-broadcom.efi"))
+            self.assertIsNone(cfg.initrd)
+            self.assertEqual(cfg.options, [])
+            self.assertIsNone(cfg.image_dir)
+
 
 if __name__ == "__main__":
     unittest.main()

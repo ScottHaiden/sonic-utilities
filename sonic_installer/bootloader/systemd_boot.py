@@ -88,7 +88,7 @@ class SystemdBootBootloader(Bootloader):
         version, conf_id = self._parse_image_name(image)
 
         found = []
-        for entry, conf in self._entries():
+        for entry, conf in self._sonic_entries():
             if conf.version == version:
                 if not conf_id:
                     found.append((entry, conf))
@@ -111,7 +111,7 @@ class SystemdBootBootloader(Bootloader):
     Image str consists of the IMAGE_PREFIX and the version from the associated
     config.
     """
-        for entry, conf in self._entries():
+        for entry, conf in self._sonic_entries():
             if entry.identifier == conf_id:
                 return self._make_image_name(conf.version, entry.identifier)
         return None

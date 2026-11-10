@@ -132,12 +132,12 @@ class SdbootConfig:
         self,
         *,
         title: str,
-        version: str,
+        version: str | None = None,
         sort_key: int,
         linux: pathlib.Path,
-        initrd: pathlib.Path,
-        options: list[str],
-        image_dir: pathlib.Path,
+        initrd: pathlib.Path | None = None,
+        options: list[str] | None = None,
+        image_dir: pathlib.Path | None = None,
     ):
         def check_rel(path: pathlib.Path) -> pathlib.Path:
             if path.is_absolute():
@@ -148,33 +148,53 @@ class SdbootConfig:
         self.version = version
         self.sort_key = sort_key
         self.linux = check_rel(linux)
-        self.initrd = check_rel(initrd)
-        self.options = options
+        self.initrd = check_rel(initrd) if initrd is not None else None
+        self.options = options if options is not None else []
         self.image_dir = image_dir
 
     @classmethod
     def from_file(cls, path: pathlib.Path) -> t.Self:
         with open(path) as f:
             lines = map(str.strip, f)
-            lines = (line.split(maxsplit=1) for line in lines)
+            lines = (line.split(maxsplit=1) for line in lines if line)
             lines = {key: val for key, val in lines}
 
         RType = t.TypeVar("RType")
 
-        def get(key: str, rtype: type[RType] = str) -> RType:
+        def typed_lookup(
+            key: str,
+            rtype: type[RType] = str,
+            missing_ok: bool = False,
+        ) -> RType:
             val = lines.get(key)
             if val is None:
+                if missing_ok:
+                    return None
                 raise ValueError(f"Missing key {key}")
             return rtype(val)
 
+        title = typed_lookup("title")
+        sort_key = int(typed_lookup("sort-key"), 0)
+        linux = typed_lookup("linux", pathlib.Path).relative_to("/")
+        is_uki = linux.suffix == ".efi"
+
+        version = typed_lookup("version", missing_ok=is_uki)
+        initrd_path = typed_lookup("initrd", pathlib.Path, missing_ok=is_uki)
+        options_str = typed_lookup("options", missing_ok=is_uki)
+        image_dir = typed_lookup(
+            "#sonic:image-dir#", pathlib.Path, missing_ok=is_uki
+        )
+
         return cls(
-            title=get("title"),
-            version=get("version"),
-            sort_key=int(get("sort-key"), 0),
-            linux=get("linux", pathlib.Path).relative_to("/"),
-            initrd=get("initrd", pathlib.Path).relative_to("/"),
-            options=get("options").split(),
-            image_dir=get("#sonic:image-dir#", pathlib.Path),
+            title=title,
+            version=version,
+            sort_key=sort_key,
+            linux=linux,
+            initrd=initrd_path.relative_to("/")
+            if initrd_path is not None
+            else None,
+            options=options_str.split() if options_str is not None else [],
+            image_dir=image_dir,
         )
 
     @classmethod
@@ -182,12 +202,12 @@ class SdbootConfig:
         """Parse an SdbootConfig from a dictionary."""
         return SdbootConfig(
             title=mapping["title"],
-            version=mapping["version"],
+            version=mapping.get("version"),
             sort_key=int(mapping["sort-key"], 0),
             linux=mapping["linux"],
-            initrd=mapping["initrd"],
-            options=mapping["options"],
-            image_dir=mapping["image-dir"],
+            initrd=mapping.get("initrd"),
+            options=mapping.get("options"),
+            image_dir=mapping.get("image-dir"),
         )
 
     def to_dict(self) -> t.Dict[str, t.Any]:
@@ -210,12 +230,16 @@ class SdbootConfig:
         options = " ".join(self.options)
         with open(path, "wt") as f:
             f.write(f"title             {self.title}\n")
-            f.write(f"version           {self.version}\n")
+            if self.version is not None:
+                f.write(f"version           {self.version}\n")
             f.write(f"sort-key          {self.key_str()}\n")
             f.write(f"linux             /{self.linux}\n")
-            f.write(f"initrd            /{self.initrd}\n")
-            f.write(f"options           {options}\n")
-            f.write(f"#sonic:image-dir# {self.image_dir}\n")
+            if self.initrd is not None:
+                f.write(f"initrd            /{self.initrd}\n")
+            if self.options:
+                f.write(f"options           {options}\n")
+            if self.image_dir is not None:
+                f.write(f"#sonic:image-dir# {self.image_dir}\n")
 
     def option_getkey(self, name: str) -> str | None:
         """Searches options for name=val; returns val if name is found, or None."""

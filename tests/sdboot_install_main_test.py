@@ -446,6 +446,22 @@ class MainTest(unittest.TestCase):
                 ("sonic_b", 0xFFF),
             )
 
+    @mock.patch("sonic_sdboot_utils.sdboot_config.get_cur_boot")
+    def test_get_new_id_cur_boot_sonie_in_loader_entries_ignored(self, gcb):
+        with tempfile.TemporaryDirectory() as entries:
+            epath = pathlib.Path(entries)
+            (epath / "sonie+1-0.conf").write_text(
+                "title SONIE\nsort-key 0\nlinux /sonie-broadcom.efi\n"
+            )
+            self.make_sdboot_conf(0x1000).write_file(epath / "sonic_a.conf")
+            self.make_sdboot_conf(0x2000).write_file(epath / "sonic_b.conf")
+            gcb.return_value = sdboot_config.SdbootEntry("sonie", (1, 0))
+
+            self.assertEqual(
+                install_main._get_new_id(epath),
+                ("sonic_b", 0xFFF),
+            )
+
     def test_get_sort_key_for_slot_a_empty_dir(self):
         with tempfile.TemporaryDirectory() as entries:
             epath = pathlib.Path(entries)

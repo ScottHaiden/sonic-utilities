@@ -226,6 +226,40 @@ class BootAssessmentTest(unittest.TestCase):
             boot_assessment.DHCPLength.SHORT, dry_run=False
         )
 
+    def test_reset_sonies_resets_only_sonie(self):
+        with self.tempdir() as epath:
+            (epath / "sonie+0-1.conf").write_text(
+                "title SONIE\nsort-key 0\nlinux /sonie-broadcom.efi\n"
+            )
+            self.make_sdboot_conf(0x1000).write_file(epath / "sonic_a+0-1.conf")
+
+            boot_assessment._reset_sonies(epath, dry_run=False)
+
+            self.assertTrue((epath / "sonie+1-0.conf").exists())
+            self.assertFalse((epath / "sonie+0-1.conf").exists())
+            self.assertTrue((epath / "sonic_a+0-1.conf").exists())
+
+    @mock.patch("sonic_sdboot_utils.sdboot_config.set_oneshot")
+    @mock.patch("sonic_sdboot_utils.boot_assessment.attempt_dhcp")
+    @mock.patch("sonic_sdboot_utils.boot_assessment.reboot")
+    def test_main_resets_sonie_bootcount(self, reboot, attempt_dhcp, set_os):
+        with self.make_namespace() as (entries, ns):
+            (entries / "sonie+0-1.conf").write_text(
+                "title SONIE\nsort-key 0\nlinux /sonie-broadcom.efi\n"
+            )
+            self.make_sdboot_conf(0x1000).write_file(entries / "sonic_a+1-0.conf")
+            boot_assessment.main(ns)
+
+            self.assertTrue((entries / "sonie+1-0.conf").exists())
+            self.assertFalse((entries / "sonie+0-1.conf").exists())
+        reboot.assert_called_once_with(dry_run=False)
+        set_os.assert_called_once_with(
+            sdboot_config.SdbootEntry("sonic_a", (1, 0)),
+            include_bootcount=True,
+            dry_run=False,
+        )
+        attempt_dhcp.assert_not_called()
+
 
 if __name__ == "__main__":
     unittest.main()

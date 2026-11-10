@@ -109,7 +109,9 @@ def _get_new_id(
   """
     # If we can identify the current boot, return the 'other' and a sort key of 1
     # less than ours. This should happen in sonic->sonic installs.
-    if (cur_boot := sdboot_config.get_cur_boot(efivars_path)) is not None:
+    if (
+        cur_boot := sdboot_config.get_cur_boot(efivars_path)
+    ) is not None and cur_boot.identifier in _SONIC_IDS:
         conf_path = loader_entries / f"{cur_boot.to_stem()}.conf"
         if conf_path.exists():
             conf = sdboot_config.SdbootConfig.from_file(conf_path)

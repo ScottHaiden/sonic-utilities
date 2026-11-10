@@ -144,6 +144,14 @@ def main(args: argparse.Namespace | None = None) -> None:
     match args.action:
         case "reset-bootcount":
             cur_boot = sdboot_config.get_cur_boot(args.efivars_path)
+            if cur_boot is None:
+                sys.exit("Could not determine current boot entry.")
+            if cur_boot.bootcount is None:
+                print(
+                    "Booted from blessed config; no bootcount to reset.",
+                    file=sys.stderr,
+                )
+                return
             matching_entry = find_matching_conf_or_die(
                 cur_boot,
                 args.boot_loader_entries_dir,

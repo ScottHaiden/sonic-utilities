@@ -15,8 +15,10 @@ except ModuleNotFoundError:
     import utils
 
 _BOOT_MOUNTPOINT = pathlib.Path("/boot")
-_WANTED_IDS = {"sonic_a", "sonic_b"}
+_WANTED_SONICS = {"sonic_a", "sonic_b"}
 _SONIE_DISCOVERY_SCRIPT = pathlib.Path("/usr/bin/sonie-discovery.sh")
+
+_WANTED_SONIES = {"sonie"}
 
 
 class DHCPLength(enum.Enum):
@@ -35,7 +37,7 @@ def _find_sonics(
         for name, val in all_configs.items():
             if (
                 sdboot_config.SdbootEntry.from_filename(name).identifier
-                not in _WANTED_IDS
+                not in _WANTED_SONICS
             ):
                 continue
             yield name, val
@@ -45,6 +47,22 @@ def _find_sonics(
         return val.sort_key
 
     return sorted(yield_entries(), key=sort_key)
+
+
+def _reset_sonies(
+    boot_loader_entries_dir: pathlib.Path,
+    dry_run: bool = False,
+):
+    all_configs = sdboot_config.find_configs(boot_loader_entries_dir)
+
+    for name in all_configs.keys():
+        entry = sdboot_config.SdbootEntry.from_filename(name)
+        if entry.identifier not in _WANTED_SONIES:
+            continue
+        sdboot_config.reset_bootcount(
+            boot_loader_entries_dir / name,
+            dry_run=dry_run,
+        )
 
 
 def involuntary_reset():
@@ -105,6 +123,8 @@ def main(args: argparse.Namespace | None = None) -> None:
     args = args if args is not None else _parse_args()
 
     boot_loader_entries = args.boot_mountpoint / "loader/entries"
+    _reset_sonies(boot_loader_entries, args.dry_run)
+
     all_sonics = _find_sonics(boot_loader_entries)
     match all_sonics:
         case []:
