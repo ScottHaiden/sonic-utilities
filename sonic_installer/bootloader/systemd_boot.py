@@ -139,11 +139,17 @@ class SystemdBootBootloader(Bootloader):
 
         # Look at the efivar first.
         if (efivar := sdboot_config.get_oneshot()) is not None:
-            return self._image_from_conf_id(efivar.identifier)
+            if efivar.identifier not in _SONICS:
+                return None
+            if (image := self._image_from_conf_id(efivar.identifier)) is not None:
+                return image
 
         # Next check if there's a next-boot set.
         if (flagfile := boot_control_main.get_next_boot()) is not None:
-            return self._image_from_conf_id(flagfile.identifier)
+            if flagfile.identifier not in _SONICS:
+                return None
+            if (image := self._image_from_conf_id(flagfile.identifier)) is not None:
+                return image
 
         # If those both failed, try returning the default from sort-keys.
         default = boot_control_main.find_default_sonic(self.BOOT_LOADER_ENTRIES)
@@ -277,8 +283,10 @@ class SystemdBootBootloader(Bootloader):
     def verify_next_image(self):
         """verify the next image for reboot"""
         image = self.get_next_image()
+        if image is None:
+            return True
         image_path = self.get_image_path(image)
-        return path.exists(image_path)
+        return image_path is not None and path.exists(image_path)
 
     def supports_package_migration(self, image):
         """tells if the image supports package migration"""
