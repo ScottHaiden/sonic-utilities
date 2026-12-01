@@ -66,7 +66,7 @@ def test_get_image_path_does_not_exist(fc_mock):
     fc_mock.return_value = {}
     with _subject(entries_dir=False) as bootloader:
         assert not bootloader.get_image_path("lame-version")
-    assert fc_mock.not_called()
+    fc_mock.assert_not_called()
 
 
 @patch("sonic_sdboot_utils.sdboot_config.find_configs")
@@ -86,7 +86,7 @@ def test_get_image_path_happy_path_two_entries_with_prefix_no_ble(fc_mock):
     fc_mock.return_value = {}
     with _subject(entries_dir=False) as bootloader:
         assert not bootloader.get_image_path("SONiC-OS-cool-version")
-    assert fc_mock.not_called()
+    fc_mock.assert_not_called()
 
 
 @patch("pathlib.Path.is_mount", return_value=True)  # for /mnt/other_host
@@ -215,7 +215,7 @@ def test_get_installed_images_no_ble(fc_mock):
     }
     with _subject(entries_dir=False) as bootloader:
         assert bootloader.get_installed_images() == []
-    assert fc_mock.not_called()
+    fc_mock.assert_not_called()
 
 
 @patch("sonic_sdboot_utils.sdboot_config.find_configs")
@@ -246,7 +246,7 @@ def test_get_current_image_no_ble(gcb_mock, fc_mock):
     fc_mock.return_value = {"sonic_a": create_sdboot_config("cool-version", "image-A")}
     with _subject(entries_dir=False) as bootloader:
         assert bootloader.get_current_image() is None
-    assert fc_mock.not_called()
+    fc_mock.assert_not_called()
 
 
 @patch("sonic_sdboot_utils.sdboot_config.find_configs")
