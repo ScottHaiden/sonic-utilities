@@ -153,7 +153,8 @@ def test_binary_image_supports_slotwise_install():
     assert bootloader.binary_image_supports_slotwise_install('dummy_path.bin') is False
 
 def test_get_bootloader_supported():
-    with patch.object(bootloader_pkg.AbootBootloader, 'detect', return_value=False), \
+    with patch.object(bootloader_pkg.BmcUbootBootloader, 'detect', return_value=False), \
+         patch.object(bootloader_pkg.AbootBootloader, 'detect', return_value=False), \
          patch.object(bootloader_pkg.UbootBootloader, 'detect', return_value=False), \
          patch.object(bootloader_pkg.SonieGrubBootloader, 'detect', return_value=False), \
          patch.object(bootloader_pkg.GrubBootloader, 'detect', return_value=False), \
@@ -171,7 +172,9 @@ def test_get_bootloader_supported():
         assert bootloader.can_install_twice() is True
 
 def test_get_bootloader_unsupported_setting_raises_system_exit():
-    with patch.object(bootloader_pkg.AbootBootloader, 'detect', return_value=True):
+    with patch.object(bootloader_pkg.BmcUbootBootloader, 'detect', return_value=False), \
+         patch.object(bootloader_pkg.SonieGrubBootloader, 'detect', return_value=False), \
+         patch.object(bootloader_pkg.AbootBootloader, 'detect', return_value=True):
         with pytest.raises(SystemExit, match="aboot does not support duplicate versions"):
             bootloader_pkg.get_bootloader(allow_duplicate_versions=True)
         bootloader = bootloader_pkg.get_bootloader(allow_duplicate_versions=None)
@@ -179,7 +182,8 @@ def test_get_bootloader_unsupported_setting_raises_system_exit():
         assert bootloader.can_install_twice() is False
 
 def test_get_bootloader_fallback_null():
-    with patch.object(bootloader_pkg.AbootBootloader, 'detect', return_value=False), \
+    with patch.object(bootloader_pkg.BmcUbootBootloader, 'detect', return_value=False), \
+         patch.object(bootloader_pkg.AbootBootloader, 'detect', return_value=False), \
          patch.object(bootloader_pkg.UbootBootloader, 'detect', return_value=False), \
          patch.object(bootloader_pkg.SonieGrubBootloader, 'detect', return_value=False), \
          patch.object(bootloader_pkg.GrubBootloader, 'detect', return_value=False), \

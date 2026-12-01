@@ -72,7 +72,7 @@ class AbootBootloader(Bootloader):
     BOOT_CONFIG_PATH = os.path.join(HOST_PATH, 'boot-config')
     DEFAULT_IMAGE_PATH = '/tmp/sonic_image.swi'
 
-    def __init__(self, *, allow_duplicate_versions: bool | None):
+    def __init__(self, *, allow_duplicate_versions: bool | None = None):
         super().__init__(allow_duplicate_versions=allow_duplicate_versions)
         if allow_duplicate_versions:
             raise UnsupportedBootloaderSetting(f"{self.NAME} does not support duplicate versions.")

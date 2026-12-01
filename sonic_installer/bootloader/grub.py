@@ -29,7 +29,7 @@ class GrubBootloader(OnieInstallerBootloader):
 
     NAME = 'grub'
 
-    def __init__(self, *, allow_duplicate_versions: bool | None):
+    def __init__(self, *, allow_duplicate_versions: bool | None = None):
         super().__init__(allow_duplicate_versions=allow_duplicate_versions)
         if allow_duplicate_versions:
             raise UnsupportedBootloaderSetting(f"{self.NAME} does not support duplicate versions.")

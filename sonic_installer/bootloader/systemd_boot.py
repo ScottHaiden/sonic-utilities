@@ -41,7 +41,7 @@ class SystemdBootBootloader(Bootloader):
     DEFAULT_IMAGE_PATH = "/tmp/sonic-image.bin"
     BOOT_LOADER_ENTRIES = pathlib.Path("/boot/loader/entries")
 
-    def __init__(self, allow_duplicate_versions: bool | None):
+    def __init__(self, *, allow_duplicate_versions: bool | None = None):
         super().__init__(allow_duplicate_versions=allow_duplicate_versions)
 
         self._allow_duplicate_versions = (

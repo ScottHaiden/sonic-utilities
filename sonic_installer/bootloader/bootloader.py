@@ -27,7 +27,7 @@ class Bootloader(abc.ABC):
     DEFAULT_IMAGE_PATH = None
 
     @abc.abstractmethod
-    def __init__(self, *, allow_duplicate_versions: bool | None):
+    def __init__(self, *, allow_duplicate_versions: bool | None = None):
         """A noop constructor that nevertheless enforces an API.
 
         By requiring that all bootloader classes implement this constructor and
